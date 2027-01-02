@@ -13,7 +13,8 @@ mod relay_grants;
 
 static PLUGINS: OnceLock<Vec<Plugin>> = OnceLock::new();
 static WORK: Semaphore = Semaphore::const_new(8);
-const UNAVAILABLE: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "Plugin unavailable");
+pub(super) const UNAVAILABLE: ApiError =
+    ApiError(StatusCode::SERVICE_UNAVAILABLE, "Plugin unavailable");
 const STALE: ApiError = ApiError(
     StatusCode::CONFLICT,
     "Plugin or settings changed. Refresh and retry.",
@@ -324,13 +325,23 @@ async fn transform(
     };
     Ok(Json(json!({"output":output})))
 }
-async fn payment(state: AppState, user: User, path: &str, host: &str) -> ApiResult<Response> {
+async fn direct_billing(state: &AppState, user: &User) -> ApiResult<&'static Plugin> {
     user.account()?;
     let p = all().iter().find(|p| p.billing).ok_or(MISSING)?;
     // Match the existing direct-login billing boundary, including QR sessions.
     if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM devices WHERE id=$1 AND user_id=$2 AND is_login AND approved_by IS NULL AND NOT browser_qr AND expires>clock_timestamp())")
         .bind(user.device).bind(user.id).fetch_one(&state.pool).await?{return Err(DENIED)}
     p.active(&state.pool).await?;
+    Ok(p)
+}
+
+async fn summary(State(state): State<AppState>, user: User) -> ApiResult<Response> {
+    direct_billing(&state, &user).await?;
+    entitlements::summary(state, user).await
+}
+
+async fn payment(state: AppState, user: User, path: &str, host: &str) -> ApiResult<Response> {
+    let p = direct_billing(&state, &user).await?;
     let result = p
         .remote
         .as_ref()
@@ -386,6 +397,7 @@ pub(super) fn routes() -> Router<AppState> {
 }
 pub(super) fn payments() -> Router<AppState> {
     Router::new()
+        .route("/cloud/account", get(summary))
         .route("/cloud/checkout/{offer}", post(checkout))
         .route("/cloud/portal", post(portal))
         .merge(gateway::routes())

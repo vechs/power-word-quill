@@ -125,6 +125,8 @@ struct Features {
 }
 #[derive(Serialize, Deserialize)]
 struct Account {
+    #[serde(skip_serializing)]
+    calls_per_minute: Option<i64>,
     tier: Option<String>,
     storage: Storage,
     campaigns: Campaigns,
@@ -151,6 +153,7 @@ impl EntitlementProvider for SelfHosted {
          public.pwq_wizard_allowed($1,$2)")
          .bind(id).bind(wizard::REQUIRE_PLAN.get()!=Some(&false)).fetch_one(&mut **tx).await?;
         Ok(Account {
+            calls_per_minute: None,
             tier: None,
             storage: Storage {
                 breakdown: None,
@@ -182,7 +185,8 @@ impl EntitlementProvider for Managed {
         let sqlx::types::Json(mut account): sqlx::types::Json<Account> =
             sqlx::query_scalar(if policy() {
                 // Read the account counter and its breakdown from the same snapshot.
-                "WITH account AS MATERIALIZED (SELECT public.pwq_policy_summary($1) AS data),
+                "WITH account AS MATERIALIZED (SELECT public.pwq_policy_summary($1)
+                       || jsonb_build_object('calls_per_minute', public.pwq_policy_call_limit($1)) AS data),
                       totals AS (SELECT coalesce(sum(size) FILTER (WHERE kind='backup'),0)::bigint AS backups,
                                      coalesce(sum(size) FILTER (WHERE kind='asset'),0)::bigint AS assets
                                 FROM pwq_backups.objects WHERE payer=$1)
@@ -207,6 +211,36 @@ impl EntitlementProvider for Managed {
         }
         Ok(account)
     }
+}
+
+// Preserve the compact Cloud API without exposing the provider snapshot.
+pub(super) async fn summary(state: AppState, user: User) -> ApiResult<Response> {
+    if !policy() {
+        return Err(MISSING);
+    }
+    plugins::refresh(&state.pool, user.id).await;
+    let mut tx = user.begin(&state.pool).await?;
+    let a = Managed::account(&mut tx, user.id).await?;
+    tx.commit().await?;
+    let tier = a.tier.ok_or(plugins::UNAVAILABLE)?;
+    let storage = a.storage.limit_bytes.ok_or(plugins::UNAVAILABLE)?;
+    let used = a.storage.used_bytes.ok_or(plugins::UNAVAILABLE)?;
+    let ai = a.intelligence;
+    let budget = ai.monthly_usd_micros.ok_or(plugins::UNAVAILABLE)?;
+    let body = json!({
+        "tier":tier,"storage_gb":storage/1_000_000_000,"campaigns":a.campaigns.limit,
+        "monthly_bytes":ai.monthly_bytes,"monthly_usd_micros":budget,
+        "relay":a.capabilities.managed_foundry_relay,"wizard":a.capabilities.campaign_wizard,
+        "api":a.capabilities.developer_api,"mcp":a.capabilities.hosted_mcp,
+        "calls_per_minute":a.calls_per_minute,"portal":a.billing.portal,
+        "valid_until":a.billing.valid_until,"status":a.billing.status,
+        "storage_used":used,"owned":a.campaigns.owned,"monthly_used":ai.used_bytes,
+        "used_usd_micros":ai.used_usd_micros,"storage_remaining_bytes":(storage-used).max(0),
+        "monthly_remaining_bytes":(ai.monthly_bytes-ai.used_bytes).max(0),
+        "remaining_usd_micros":(budget-ai.used_usd_micros).max(0),
+        "storage_breakdown":a.storage.breakdown,"ai_resets_at":ai.resets_at,
+    });
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(body)).into_response())
 }
 
 pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult<Response> {

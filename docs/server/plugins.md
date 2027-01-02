@@ -32,7 +32,7 @@ installed:
 
 Mount `plugins/examples` read-only at `/opt/pwq/plugins` and the registry at `/etc/pwq/registry.yaml`. Set `PWQ_PLUGIN_REGISTRY=/etc/pwq/registry.yaml` or set `plugins.registry` in the server configuration file. For Compose add both mounts to the existing server service and keep all current data volumes. Use the same registry on every replica.
 
-Run `quill_server --check-config` with the server configuration. It checks files and grants without contacting services or PostgreSQL. Apply schema 84 following [the deployment guide](deploy.md). Start the server, sign in and save a **Session digest** preference. Reopen it from a second signed-in client. The example only stores preferences. It never sends an email.
+Run `quill_server --check-config` with the server configuration. It checks files and grants without contacting services or PostgreSQL. Apply schema 86 following [the deployment guide](deploy.md). Start the server, sign in and save a **Session digest** preference. Reopen it from a second signed-in client. The example only stores preferences. It never sends an email.
 
 To include the cleanup example, build the files with `podman build -t localhost/pwq-example-files:v1 -f plugins/Containerfile plugins`. Mount the image contents and use `plugins/registry.example.yaml`. The resulting image has no runnable command. To build the module directly, run the following from the repository root.
 
@@ -107,7 +107,23 @@ Use a disposable writer for a trial. Schema 83 installs generic accounting funct
 4. Verify one synthetic account, a denied over-limit write, a transfer and provider outage recovery. PWQ refreshes via `POST /v1/policy` with only the account ID. Revisions must increase when the snapshot changes. Expired grants block resource growth. Current permissions remain authoritative. Review `tests/server/plugin_provider.py` and `tests/server/plugin_policy.py` for complete sample responses and concurrency checks.
 5. Protect `/cloud/checkout/{offer}` and `/cloud/portal` behind normal PWQ sign-in. Only a direct login can initiate payment. For managed relay checks, explicitly grant `relays.verify` and mount an independent `verification_file`. The callback checks exact assignments and returns only booleans.
 
-For rollback, stop writes and restore the matched database pair and pinned images. Reconcile external payments before reopening. Do not run two billing writers or replay a checkout. The generic plugin API does not yet replace a hosted document gateway or a private backup and restore service.
+For rollback, stop writes and restore the matched database pair and pinned images. Reconcile external payments before reopening. Do not run two billing writers or replay a checkout.
+
+### Scoped access and personal backups
+
+Migrations 85 and 86 add the grant and snapshot ledgers to the application database. Create the restricted `pwq_runtime` role before migrating. Keep the provider disabled on ordinary self-hosted installations. A complete split imports accounts, grant digests, call history, backup objects and restore receipts into the new PWQ writer while offline. Retain object keys and access to the same storage. A policy import alone cannot restore those records.
+
+Only the required entitlement provider can declare these services. Route the following paths to PWQ under its configured base path. No plugin receives a user login or reads the campaign tables.
+
+| Manifest declaration | Client operations |
+| --- | --- |
+| `billing` | Direct logins can read `GET /cloud/account` and request checkout or the portal. |
+| `gateway` | Issue, list and revoke keys under `/cloud/grants`. Use API keys for `/cloud/v1/{tool}` and change queries. Use MCP keys for `POST /cloud/mcp`. PWQ checks current campaign access, scope and the shared minute allowance on each call. |
+| `backups` | List snapshots at `/cloud/backups`, create at `POST /cloud/backups/{workspace}/{campaign}` and download or delete by key. Review `GET /cloud/backups/{key}/preview` before submitting a selection to `POST /cloud/backups/{key}/restore`. |
+
+For backups, add `backups.store` in both manifest permissions and registry grants. Mount `service.backup_credentials_file` with a separate printable secret of at least 32 characters. The provider must return `"backups": true` in its authenticated health result. Its private `/v1/backups/{payer}/{id}` endpoint stores opaque compressed bytes using create-only PUT, GET and idempotent DELETE. Limit access to this service to the PWQ hosts. Compressed data still contains private content. Keep it out of logs.
+
+PWQ reserves storage before publication, verifies readback and rechecks the source revision. Pending cleanup counts against storage until deletion completes. Restores create private copies after a second authorisation check. Preserve restore receipts to avoid duplicating a previously restored document. Stop legacy backup workers before enabling the new scheduler.
 
 ## Maintenance and checks
 
@@ -120,6 +136,8 @@ PWQ_SERVER="$(command -v quill_server)" python3 -B -m unittest discover -s plugi
 python3 tests/server/plugins.py
 python3 tests/server/plugin_provider.py
 python3 tests/server/plugin_policy.py
+python3 tests/server/plugin_gateway.py
+python3 tests/server/plugin_backups.py
 PWQ_SERVER="$(command -v quill_server)" node tests/studio/plugins.mjs --firefox
 ```
 

@@ -75,9 +75,16 @@ CREATE OR REPLACE FUNCTION public.pwq_policy_mcp_call(p uuid) RETURNS boolean
  LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     SELECT public.pwq_policy_gateway_call(p,'00000000-0000-0000-0000-000000000000','wizard','mcp')
 $$;
+CREATE FUNCTION public.pwq_policy_call_limit(p uuid) RETURNS bigint
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+    SELECT (snapshot#>>'{allowances,api.calls_per_minute}')::bigint
+    FROM pwq_policy.accounts WHERE id=p AND expires>now()
+$$;
+REVOKE ALL ON FUNCTION public.pwq_policy_call_limit(uuid) FROM PUBLIC;
 DO $$
 BEGIN
  IF to_regrole('pwq_runtime') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.pwq_policy_call_limit(uuid) TO pwq_runtime;
     GRANT SELECT,INSERT,DELETE,UPDATE(id) ON pwq_plugins.grants TO pwq_runtime;
     GRANT EXECUTE ON FUNCTION public.pwq_policy_gateway_call(uuid,uuid,text,text) TO pwq_runtime;
  END IF;

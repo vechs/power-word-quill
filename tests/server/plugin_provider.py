@@ -39,7 +39,7 @@ class Provider(BaseHTTPRequestHandler):
         if self.path == "/v1/policy":
             self.respond(dict(version=1,revision=time.time_ns(),valid_until="2099-01-01T00:00:00Z",
                 tier="Synthetic",rates=[],allowances={"storage.bytes": 9000, "campaigns.owned": 1,
-                "models.monthly_bytes": 0, "models.monthly_usd_micros": 0},
+                "api.calls_per_minute": 42, "models.monthly_bytes": 0, "models.monthly_usd_micros": 0},
                 capabilities={"developer.api": False, "hosted.mcp": False, "managed.relay": True}))
         elif self.path == "/v1/checkout/Annual":
             self.respond({"url":"https://checkout.stripe.com/c/pay/fixture"})
@@ -108,15 +108,23 @@ installed:
             assert not any(api(base,path,callback,checks)["active"])
 
             def pay(path, credential, expected):
-                req=urllib.request.Request(base+"/cloud/"+path, data=b"", headers={"Authorization":"Bearer "+credential})
+                req=urllib.request.Request(base+"/cloud/"+path, data=None if path=="account" else b"", headers={"Authorization":"Bearer "+credential})
                 try:
                     response=urllib.request.urlopen(req,timeout=5)
                 except urllib.error.HTTPError as e:
                     response=e
                 with response:
                     assert response.status==expected,(path,response.status)
-                    if expected==200:
+                    if path=="account" and expected==200:
+                        assert "no-store" in response.headers["Cache-Control"]
+                        result=json.load(response)
+                        assert result["tier"]=="Synthetic" and result["owned"]==1
+                        assert result["calls_per_minute"]==42 and result["storage_remaining_bytes"]==9000-result["storage_used"]
+                        assert account not in json.dumps(result)
+                    elif expected==200:
                         assert json.load(response)["url"]=="https://checkout.stripe.com/c/pay/fixture"
+            pay("account",device,403)
+            pay("account",token,200)
             pay("checkout/Annual",device,403)
             pay("checkout/Annual",token,200)
             pay("portal",token,503)

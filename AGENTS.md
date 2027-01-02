@@ -20,6 +20,8 @@ The desktop shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and e
 
 Preserve the opt-in v1 [plugin contract](docs/server/plugins.md). Keep the operator registry separate from vendor declarations. PWQ owns identity, transaction checks, receipt validation and account controls. Plugin services own their storage and migrations. Do not import private billing code or require proprietary migrations on a self-hosted writer. No external calls while holding a user transaction. Keep event payloads limited to the documented IDs and make their handlers idempotent.
 
+Keep grant digests, call admission and restore receipts in PWQ. Require a separate credential for opaque backup storage. Test the restricted runtime on disposable replicas with `tests/server/plugin_gateway.py`, `tests/server/plugin_provider.py` and `tests/server/plugin_backups.py`. Preserve existing keys, receipts and storage charges once across split rehearsals. Verify both fresh databases against a frozen source before opening writers.
+
 For a new account control, update the server allowlist and `quill_design::plugins` together. Render through host-owned GPUI and browser controls. Test unknown components and stale saves. Never forward executable client code, secrets, remote navigation or arbitrary markup. Run the SDK, PostgreSQL, native and dual-browser checks in the plugin guide against synthetic data.
 
 ## Shared UI experiment
