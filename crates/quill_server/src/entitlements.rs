@@ -181,7 +181,17 @@ impl EntitlementProvider for Managed {
     async fn account(tx: &mut auth::Tx, id: Uuid) -> ApiResult<Account> {
         let sqlx::types::Json(mut account): sqlx::types::Json<Account> =
             sqlx::query_scalar(if policy() {
-                "SELECT public.pwq_policy_summary($1)"
+                // Read the account counter and its breakdown from the same snapshot.
+                "WITH account AS MATERIALIZED (SELECT public.pwq_policy_summary($1) AS data),
+                      totals AS (SELECT coalesce(sum(size) FILTER (WHERE kind='backup'),0)::bigint AS backups,
+                                     coalesce(sum(size) FILTER (WHERE kind='asset'),0)::bigint AS assets
+                                FROM pwq_backups.objects WHERE payer=$1)
+                 SELECT jsonb_set(jsonb_set(data, '{storage,breakdown}', jsonb_build_object(
+                       'backup_bytes',backups,'asset_bytes',assets,
+                       'library_bytes',greatest(0,(data#>>'{storage,used_bytes}')::bigint-backups-assets))),
+                       '{intelligence,resets_at}',to_jsonb((date_trunc('month',now() AT TIME ZONE 'UTC')
+                       + interval '1 month') AT TIME ZONE 'UTC'))
+                 FROM account CROSS JOIN totals"
             } else {
                 "SELECT public.pwq_entitlements($1)"
             })
@@ -189,6 +199,12 @@ impl EntitlementProvider for Managed {
             .fetch_one(&mut **tx)
             .await?;
         account.capabilities.managed_foundry_relay &= relay::managed_configured();
+        if policy() && !plugins::gateway_enabled() {
+            account.capabilities.developer_api = false;
+            for plan in &mut account.billing.plans {
+                plan.api = false;
+            }
+        }
         Ok(account)
     }
 }
@@ -212,6 +228,11 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
     body["version"] = json!(1);
     body["deployment"] = json!(deployment);
     body["capabilities"]["billing"] = json!(billing());
+    if policy() {
+        body["capabilities"]["personal_backups"] = json!(plugins::backups_enabled());
+        body["capabilities"]["document_mcp"] =
+            json!(plugins::gateway_enabled() && body["capabilities"]["hosted_mcp"] == true);
+    }
     let pages = plugins::pages(&state.pool, user.id).await?;
     if pages.as_array().is_some_and(|p| !p.is_empty()) {
         body["plugins"] = pages;

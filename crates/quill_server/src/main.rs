@@ -309,6 +309,8 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (82, include_str!("../migrations/0082_native_sync.sql")),
     (83, include_str!("../migrations/0083_policy.sql")),
     (84, include_str!("../migrations/0084_plugins.sql")),
+    (85, include_str!("../migrations/0085_gateway.sql")),
+    (86, include_str!("../migrations/0086_backups.sql")),
 ];
 
 #[tokio::main]

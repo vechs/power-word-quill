@@ -76,6 +76,7 @@ base64 = "0.23"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 url = "2"
 argon2 = "0.5"
+flate2 = "1"
 futures-util = "0.3"
 opendal = { version = "0.60", default-features = false, features = [
     "services-s3", "services-fs", "auto-simulate", "executors-tokio",

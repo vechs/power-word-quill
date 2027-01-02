@@ -4,8 +4,10 @@ use axum::{extract::Path, routing::post};
 use serde::Deserialize;
 use std::sync::OnceLock;
 mod delivery;
+mod gateway;
 mod guest;
 mod manifest;
+mod objects;
 mod relay_grants;
 
 static PLUGINS: OnceLock<Vec<Plugin>> = OnceLock::new();
@@ -20,6 +22,7 @@ struct Service {
     origin: String,
     key: String,
     verification: Option<String>,
+    backup_key: Option<String>,
     client: reqwest::Client,
 }
 struct Plugin {
@@ -30,6 +33,8 @@ struct Plugin {
     required: bool,
     policy: bool,
     billing: bool,
+    gateway: bool,
+    backups: bool,
     remote: Option<Service>,
     wasm: Option<wasmi::Module>,
     transform: bool,
@@ -41,6 +46,14 @@ fn all() -> &'static [Plugin] {
 }
 pub(super) fn billing() -> bool {
     all().iter().any(|p| p.billing)
+}
+
+pub(super) fn gateway_enabled() -> bool {
+    all().iter().any(|p| p.gateway)
+}
+
+pub(super) fn backups_enabled() -> bool {
+    all().iter().any(|p| p.backups)
 }
 
 impl Service {
@@ -82,10 +95,9 @@ impl Service {
 impl Plugin {
     async fn healthy(&self) -> bool {
         match &self.remote {
-            Some(s) => s
-                .request("health", None)
-                .await
-                .is_ok_and(|v| v["status"] == "ok" && v["api"] == 1),
+            Some(s) => s.request("health", None).await.is_ok_and(|v| {
+                v["status"] == "ok" && v["api"] == 1 && (!self.backups || v["backups"] == true)
+            }),
             None => true,
         }
     }
@@ -371,4 +383,5 @@ pub(super) fn payments() -> Router<AppState> {
     Router::new()
         .route("/cloud/checkout/{offer}", post(checkout))
         .route("/cloud/portal", post(portal))
+        .merge(gateway::routes())
 }

@@ -41,6 +41,7 @@ struct Connection {
     endpoint: String,
     credentials_file: PathBuf,
     verification_file: Option<PathBuf>,
+    backup_credentials_file: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -223,7 +224,16 @@ fn service(connection: &Connection) -> Check<Service> {
         .as_deref()
         .map(read_key)
         .transpose()?;
-    if verification.as_ref() == Some(&key) {
+    let backup_key = connection
+        .backup_credentials_file
+        .as_deref()
+        .map(read_key)
+        .transpose()?;
+    if verification.as_ref() == Some(&key)
+        || backup_key
+            .as_ref()
+            .is_some_and(|k| k == &key || Some(k) == verification.as_ref())
+    {
         return Err("Use distinct plugin credentials");
     }
     let client = reqwest::Client::builder()
@@ -237,6 +247,7 @@ fn service(connection: &Connection) -> Check<Service> {
         origin: url.origin().ascii_serialization(),
         key,
         verification,
+        backup_key,
         client,
     })
 }
@@ -283,6 +294,7 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
                         v.as_str(),
                         "accounts.identity.read"
                             | "relays.verify"
+                            | "backups.store"
                             | "campaigns.metadata.read"
                             | "sessions.metadata.read"
                             | "input.transform"
@@ -295,13 +307,16 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
                 "session.published.v1" => permitted("sessions.metadata.read"),
                 _ => false,
             })
-            || spec
-                .provides
-                .iter()
-                .any(|v| !matches!(v.as_str(), "entitlements" | "billing" | "transform"))
+            || spec.provides.iter().any(|v| {
+                !matches!(
+                    v.as_str(),
+                    "entitlements" | "billing" | "transform" | "gateway" | "backups"
+                )
+            })
             || policy != provides("entitlements")
             || billing != provides("billing")
-            || (billing && !policy)
+            || ((billing || provides("gateway") || provides("backups")) && !policy)
+            || provides("backups") != permitted("backups.store")
             || (policy && (!entry.required || !permitted("accounts.identity.read")))
             || spec.ui.pages.len() > 8
             || !unique(spec.ui.pages.iter().map(|p| p.id.as_str()))
@@ -333,6 +348,9 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
         {
             return Err("Invalid relay verification grant");
         }
+        if provides("backups") != remote.as_ref().is_some_and(|s| s.backup_key.is_some()) {
+            return Err("Invalid backup storage grant");
+        }
         plugins.push(Plugin {
             id: m.id,
             name: m.name,
@@ -341,6 +359,8 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
             required: entry.required,
             policy,
             billing,
+            gateway: provides("gateway"),
+            backups: provides("backups"),
             remote,
             wasm,
             transform: provides("transform"),
