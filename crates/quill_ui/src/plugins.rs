@@ -84,3 +84,205 @@ impl Controls {
             .into_any_element()
     }
 }
+
+use quill_design::{
+    plugins::{Section, offers::Summary},
+    usage::Gauge,
+};
+
+impl Controls {
+    /// A plain, wrapping group label with an optional catalogue icon.
+    pub fn plugin_section(self, page: &Page, section: Section, fallback: &str) -> Div {
+        div()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when_some(page.section_icon(section), |row, icon| {
+                row.child(self.glyph(icon.path(), metrics::ICON, self.palette.accent))
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .child(page.section_title(section).unwrap_or(fallback).to_owned()),
+            )
+    }
+
+    fn plugin_meter(self, title: Div, gauge: &Gauge, tr: fn(&'static str) -> &'static str) -> Div {
+        let amount = match gauge.label.as_str() {
+            "Not included" => tr("Not included"),
+            "Usage unavailable" => tr("Usage unavailable"),
+            value => value,
+        };
+        div()
+            .bg(rgb(self.palette.panel))
+            .border_1()
+            .border_color(rgb(self.palette.border))
+            .rounded_lg()
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .justify_between()
+                    .child(title)
+                    .child(self.caption(amount.to_owned()).whitespace_normal()),
+            )
+            .when_some(gauge.percent, |metric, percent| {
+                metric.child(
+                    div()
+                        .w_full()
+                        .rounded_md()
+                        .bg(rgb(self.palette.border))
+                        .child(
+                            div()
+                                .h(px(4.))
+                                .rounded_md()
+                                .bg(rgb(self.palette.die))
+                                .w(gpui::relative(f32::from(percent) / 100.)),
+                        ),
+                )
+            })
+            .when_some(gauge.remaining.as_ref(), |metric, remaining| {
+                metric.child(self.caption(format!("{} · {remaining}", tr("Remaining"))))
+            })
+            .when_some(gauge.warning, |metric, warning| {
+                metric.child(
+                    self.caption(tr(warning))
+                        .text_color(rgb(self.palette.accent)),
+                )
+            })
+    }
+
+    /// Render already filtered usage in the declared order. Auxiliary storage
+    /// and reset details stay with their meter even when sections move.
+    pub fn plugin_usage(
+        self,
+        page: &Page,
+        summary: &Summary,
+        compare: bool,
+        action: impl Fn(Section, &mut gpui::Window, &mut gpui::App) + 'static,
+        tr: fn(&'static str) -> &'static str,
+    ) -> Div {
+        let mut panel = div().flex().flex_col().gap_2();
+        let action = std::rc::Rc::new(action);
+        let tier = summary.tier.as_str();
+        let usage = &summary.usage;
+        let mut metrics = usage.metrics.iter().peekable();
+        for &section in &page.sections {
+            if section == Section::Summary {
+                let state = &usage.status;
+                let mut status = tr(state.label).to_owned();
+                if let Some(end) = state.deadline {
+                    status.push_str(&end.strftime(" · %Y-%m-%d %H:%M UTC").to_string());
+                }
+                let title = self.plugin_section(page, section, tier);
+                panel = panel
+                    .child(self.heading_style().child(title))
+                    .when(page.section_title(section).is_some(), |row| {
+                        row.child(tier.to_owned())
+                    })
+                    .child(
+                        self.caption(status)
+                            .whitespace_normal()
+                            .when(state.overdue, |line| {
+                                line.text_color(rgb(self.palette.accent))
+                            }),
+                    );
+            } else if section.metric_index().is_some()
+                && let Some((name, gauge)) = metrics.next()
+            {
+                let mut metric =
+                    self.plugin_meter(self.plugin_section(page, section, tr(name)), gauge, tr);
+                if section == Section::Storage && !usage.breakdown.is_empty() {
+                    let detail = usage
+                        .breakdown
+                        .iter()
+                        .map(|(name, value)| format!("{} {value}", tr(name)))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    metric = metric.child(self.caption(detail).whitespace_normal());
+                }
+                panel = panel.child(metric);
+                if metrics.peek().is_none()
+                    && let Some(at) = usage.resets_at
+                {
+                    panel = panel.child(
+                        self.caption(format!(
+                            "{} · {}",
+                            tr("Next AI reset"),
+                            at.strftime("%Y-%m-%d %H:%M UTC")
+                        ))
+                        .whitespace_normal(),
+                    );
+                }
+            } else if section == Section::Manage
+                || (section == Section::Compare && !summary.offers.is_empty())
+            {
+                let (id, label) = if section == Section::Manage {
+                    ("usage-browser", tr("Manage account in browser"))
+                } else {
+                    ("usage-compare", tr("Compare plans"))
+                };
+                let invoke = std::rc::Rc::clone(&action);
+                let title = page.section_title(section).unwrap_or(label).to_owned();
+                panel = panel.child(
+                    self.control(id)
+                        .when(cfg!(target_os = "android"), |d| d.min_h(px(metrics::TOUCH)))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .aria_label(title)
+                        .child(self.plugin_section(page, section, label))
+                        .when(section == Section::Compare, |d| {
+                            let arrow = if compare {
+                                Glyph::ChevronDown
+                            } else {
+                                Glyph::ChevronRight
+                            };
+                            d.child(self.glyph(arrow.path(), metrics::ICON, self.palette.accent))
+                        })
+                        .on_click(move |_, window, cx| invoke(section, window, cx)),
+                );
+            } else if section == Section::Offers
+                && (compare || !page.sections.contains(&Section::Compare))
+                && !summary.offers.is_empty()
+            {
+                panel = panel.child(self.plugin_section(page, section, tr("Available plans")));
+                for offer in &summary.offers {
+                    let mut offer_row = div()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(rgb(self.palette.border))
+                        .p_2()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(offer.name.clone());
+                    if offer.sandbox {
+                        offer_row =
+                            offer_row.child(self.caption(tr("Sandbox · Test payments only")));
+                    }
+                    if let Some(price) = &offer.price {
+                        offer_row = offer_row.child(price.clone());
+                    }
+                    if let Some(storage) = offer.storage {
+                        offer_row = offer_row
+                            .child(self.caption(format!("{} · {storage} GB", tr("Storage"))));
+                    }
+                    if let Some(count) = &offer.campaigns {
+                        offer_row = offer_row
+                            .child(self.caption(format!("{} · {count}", tr("Owned campaigns"))));
+                    }
+                    panel = panel.child(offer_row);
+                }
+            }
+        }
+        panel
+    }
+}
