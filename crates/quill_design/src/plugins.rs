@@ -1,5 +1,6 @@
 //! Closed presentation vocabulary for account plugins. Hosts bind fields to
 //! local input handles. No HTML, endpoint, command or executable comes from a page.
+pub mod offers;
 mod schema;
 use crate::{Glyph, usage::AccountUsage};
 pub use schema::Binding as Section;
@@ -374,6 +375,11 @@ pub fn account_pages(plugins: &Value) -> Vec<Page> {
     pages_at(plugins, "account")
 }
 
+/// Read-only contributions for members of the current workspace.
+pub fn workspace_pages(plugins: &Value) -> Vec<Page> {
+    pages_at(plugins, "workspace")
+}
+
 /// Campaign pages operate only on the host's current authorised selection.
 pub fn campaign_pages(plugins: &Value) -> Vec<Page> {
     pages_at(plugins, "campaign")
@@ -436,6 +442,35 @@ fn pages_at(plugins: &Value, location: &str) -> Vec<Page> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dashboard_filters_orders_and_revokes() -> Result<(), &'static str> {
+        let mut data = json!({"version":1,"deployment":"managed","capabilities":{"billing":true},"tier":"Test"});
+        assert!(account_plan(&data).is_some());
+        let page = json!({"location":"account","id":"billing","title":"Billing","component":"dashboard",
+          "sections":[{"component":"usage-meter","source":"account.budget","format":"currency","title":"Budget"},
+                      {"component":"usage-meter","source":"account.storage","format":"bytes"}]});
+        data["plugins"] = json!([{"id":"fixture","name":"Fixture","version":"1","pages":[page]}]);
+        let Some(plan) = account_plan(&data) else {
+            return Err("missing declared page");
+        };
+        assert_eq!(plan.section_title(Section::Budget), Some("Budget"));
+        assert_eq!(
+            plan.project_usage(&data)
+                .metrics
+                .iter()
+                .map(|(k, _)| *k)
+                .collect::<Vec<_>>(),
+            ["Monthly AI budget", "Storage"]
+        );
+        assert!(workspace_pages(&data["plugins"]).is_empty());
+        data["plugins"][0]["pages"][0]["sections"][1]["format"] = json!("count");
+        assert!(account_plan(&data).is_none());
+        data["plugins"] = json!([]);
+        assert!(plan.plan_tier(&data).is_none());
+        assert!(account_plan(&data).is_none());
+        Ok(())
+    }
+
     fn fixture() -> Value {
         json!([{"id":"test","version":"1.2.3","name":"Test","pages":[{
             "id":"reading","title":"Reader","icon":"book","component":"form","location":"account",
