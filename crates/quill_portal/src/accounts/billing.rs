@@ -79,6 +79,9 @@ impl App {
         }
         if self.accounts.billing.data["plugins"].is_array() {
             let installed = &self.accounts.billing.data["plugins"];
+            if self.active_surface().is_some() {
+                return true;
+            }
             if self.modal == "x:status"
                 && !self.campaign_paused()
                 && self.selected["campaign_id"].is_string()
@@ -217,6 +220,10 @@ impl App {
                 } else {
                     Interval::Monthly
                 };
+            }
+            if self.fields.contains_key("plugin-surface") && self.active_surface().is_none() {
+                self.end_surface();
+                self.notice = self.message("Unavailable").to_owned();
             }
             if self.tab == "Preferences" && self.get("pref-tab") == "plan" && !self.has_plan() {
                 self.set("pref-tab", 0);

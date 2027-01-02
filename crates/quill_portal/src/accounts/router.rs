@@ -54,6 +54,20 @@ impl App {
             return;
         }
         self.accounts.menu = false;
+        if let Some(key) = action.strip_prefix("a:surface:") {
+            self.open_surface(key);
+            return;
+        }
+        if self.fields.contains_key("plugin-surface") {
+            if action == "a:escape" {
+                self.plugin_action("back");
+                return;
+            }
+            if let Some(key) = action.strip_prefix("a:plugin:") {
+                self.plugin_action(key);
+                return;
+            }
+        }
         if action == "a:escape" && self.modal.is_empty() {
             return;
         }
@@ -303,6 +317,11 @@ impl App {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
         }
+        if tag == "a:plugin-settings" {
+            self.end_surface();
+            self.notice = message.to_owned();
+            return;
+        }
         if tag == "a:plugin-saved" {
             self.plugin_response(false);
             return;
@@ -382,6 +401,7 @@ impl App {
     }
     pub(crate) fn accounts_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            "a:plugin-settings" => self.surface_settings(data),
             "a:plugin-saved" => self.plugin_response(data["saved"] == true),
             t if t.starts_with("a:capabilities:") || t == "a:plan-location" => {
                 self.plan_reply(t, data)

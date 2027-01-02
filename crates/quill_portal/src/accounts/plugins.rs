@@ -1,6 +1,6 @@
 //! Plain declarative account forms. Route, submit command and labels are host-owned.
 use super::*;
-use quill_design::plugins::{Component, Kind, Page, account_pages};
+use quill_design::plugins::{Component, Kind, Page, Presentation, account_pages};
 
 impl App {
     fn plugin_pages(&self) -> Vec<Page> {
@@ -14,8 +14,14 @@ impl App {
         self.plugin_pages()
             .into_iter()
             .enumerate()
-            .filter(|(_, page)| !page.is_plan())
+            .filter(|(_, page)| {
+                !page.is_plan()
+                    && (page.presentation == Presentation::Inline || page.navigation.is_empty())
+            })
             .map(|(index, page)| {
+                if page.presentation != Presentation::Inline {
+                    return self.plugin_link(&page);
+                }
                 button(
                     format!("{} · {}", page.publisher, page.title),
                     format!("a:plugin:{index}"),
@@ -25,7 +31,16 @@ impl App {
             .collect()
     }
 
-    fn current_plugin(&self) -> Option<Page> {
+    pub(super) fn current_plugin(&self) -> Option<Page> {
+        if self.fields.contains_key("plugin-surface") {
+            let (_, active) = self.active_surface()?;
+            return self.plugin_pages().into_iter().find(|page| {
+                page.component == Component::Form
+                    && page.presentation == active.presentation
+                    && page.discovery_key() == active.discovery_key()
+                    && page.draft_key() == self.get("plugin-draft")
+            });
+        }
         let index = self.get("plugin-index").parse::<usize>().ok()?;
         self.plugin_pages()
             .into_iter()
@@ -34,14 +49,14 @@ impl App {
     }
 
     pub(super) fn plugin_action(&mut self, action: &str) {
-        if self.tab != "Preferences"
-            || !self.modal.is_empty()
+        let extension = self.fields.contains_key("plugin-surface");
+        if (!extension && (self.tab != "Preferences" || !self.modal.is_empty()))
             || self.get("plugin-saving") == "true"
         {
             return;
         }
         if action == "back" {
-            self.fields.retain(|key, _| !key.starts_with("plugin-"));
+            self.end_surface();
             return;
         }
         if action == "save" {
@@ -60,10 +75,12 @@ impl App {
                     payload,
                 );
             }
-        } else if self.current_plugin().is_none()
+        } else if !extension
+            && self.current_plugin().is_none()
             && let Ok(index) = action.parse::<usize>()
             && let Some(page) = self.plugin_pages().get(index)
             && !page.is_plan()
+            && page.presentation == Presentation::Inline
         {
             self.fields.retain(|key, _| !key.starts_with("plugin-"));
             self.set("plugin-index", index);
@@ -121,7 +138,7 @@ impl App {
     }
 
     pub(super) fn plugin_response(&mut self, success: bool) {
-        if self.tab != "Preferences" || self.get("plugin-saving") != "true" {
+        if self.get("plugin-saving") != "true" {
             return;
         }
         if !success {
@@ -137,7 +154,7 @@ impl App {
                 .collect::<Vec<_>>();
             page.acknowledge(&mut self.profile["plugins"], &values);
         }
-        self.fields.retain(|key, _| !key.starts_with("plugin-"));
+        self.end_surface();
         self.notice = "Saved".into();
     }
 }

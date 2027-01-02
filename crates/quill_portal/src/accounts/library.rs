@@ -1,5 +1,5 @@
 use super::*;
-use quill_design::Glyph;
+use quill_design::{Glyph, plugins::Slot};
 
 impl App {
     pub(crate) fn account_destinations(&self) -> Vec<Node> {
@@ -29,6 +29,7 @@ impl App {
                 .glyph(page.icon.path()),
             );
         }
+        entries.extend(self.plugin_links(Slot::AccountMenu));
         entries.push(command("Licenses", "a:licenses"));
         entries
     }
@@ -53,6 +54,7 @@ impl App {
                 choices.push(command("Open editor", "editor"));
             }
         }
+        choices.extend(self.plugin_links(Slot::Navbar));
         sheet("Menu", choices).class("side-menu")
     }
     fn workspace_choices(&self) -> Vec<Node> {

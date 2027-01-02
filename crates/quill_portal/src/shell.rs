@@ -1,5 +1,6 @@
 use super::*;
 use quill_design::navigation::{Access, Page, Platform};
+use quill_design::plugins::Slot;
 
 #[derive(Clone, Copy)]
 pub(crate) enum CampaignNav {
@@ -134,6 +135,8 @@ impl App {
             }
         }
         if self.administration_available() {
+            pages.extend(self.plugin_links(Slot::Navbar));
+            pages.extend(self.plugin_links(Slot::Knowledge));
             pages.push(
                 command("Workspace settings", "a:workspace-admin").glyph(Glyph::Settings.path()),
             );
@@ -144,6 +147,7 @@ impl App {
             pages.extend(self.account_destinations().into_iter().map(|node| {
                 let icon = match node.action.as_str() {
                     "a:plan" => return node,
+                    a if a.starts_with("a:surface:") => return node,
                     "a:profile" => Glyph::UserTag,
                     "a:security" => Glyph::Lock,
                     "a:licenses" => Glyph::Book,
@@ -152,6 +156,8 @@ impl App {
                 node.glyph(icon.path())
             }));
         }
+        let mut seen = std::collections::HashSet::new();
+        pages.retain(|n| !n.has("plugin-link") || seen.insert(n.action.clone()));
         let mut input = field("search", "x:query", query).hint("Find a page");
         input.focused = query.is_empty();
         let mut controls = vec![input];
@@ -162,7 +168,11 @@ impl App {
             } else {
                 &link.text
             };
-            let translated = self.labels[title].as_str().unwrap_or(&link.text);
+            let translated = if link.has("plugin-link") {
+                &link.text
+            } else {
+                self.labels[title].as_str().unwrap_or(&link.text)
+            };
             let journal_alias = link.action == "tab:Journal"
                 && (page_matches("Knowledge", query)
                     || page_matches(self.message("Knowledge"), query));
@@ -209,6 +219,7 @@ impl App {
 
     pub(super) fn protect_draft(&self) -> bool {
         self.wizard_guard()
+            || self.get("plugin-saving") == "true"
             || self.tab == "Preferences"
                 && (self.accounts.saving.is_some() || self.preferences_changed())
     }
@@ -328,6 +339,7 @@ impl App {
             quill_design::navigation::KnowledgeHeader::TITLE,
         )];
         tools.extend(self.knowledge_links());
+        tools.extend(self.plugin_links(Slot::Knowledge));
         if self.tab == "Collections" {
             return group("actions knowledge-nav", tools);
         }
@@ -345,6 +357,13 @@ impl App {
 
     fn library(&self) -> Node {
         let layout = node("main").key("library");
+        if let Some(surface) = self.surface_view() {
+            return layout.child(
+                node("section")
+                    .key("page")
+                    .child(group("", vec![surface]).key("view")),
+            );
+        }
         let mut sections = vec![];
         let library = self.library_tab()
             || (self.tab == "Collections" && self.selected["campaign_id"].is_string());
@@ -425,6 +444,9 @@ impl App {
                 Some(b'c') => self.collections_modal(),
                 Some(b'n') => self.notebook_modal(),
                 Some(b's') => self.sessions_modal(),
+                Some(b'a') if self.modal == "a:surface" => self
+                    .surface_view()
+                    .unwrap_or_else(|| sheet("Unavailable", vec![])),
                 Some(b'a') => self.accounts_modal(),
                 _ => sheet(
                     "Reset demo",
@@ -461,6 +483,9 @@ impl App {
             header
                 .children
                 .push(caption("span", "Demo").class("demo-badge"));
+        }
+        if !compact {
+            header.children.extend(self.plugin_links(Slot::Navbar));
         }
         header.children.push(node("div").class("spacer"));
         if self.demo && self.logged_in {

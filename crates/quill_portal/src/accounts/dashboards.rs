@@ -2,14 +2,18 @@
 use super::*;
 use quill_design::{
     Glyph,
-    plugins::{Page, Section, campaign_pages, workspace_pages},
+    plugins::{Page, Presentation, Section, campaign_pages, workspace_pages},
 };
 
 fn card(page: &Page, name: &str, count: usize, allowed: &[&str]) -> Node {
-    let mut rows = vec![
-        text("h3", &page.title).glyph(page.icon.path()),
-        text("small", &page.publisher),
-    ];
+    let mut rows = if page.presentation == Presentation::Inline {
+        vec![
+            text("h3", &page.title).glyph(page.icon.path()),
+            text("small", &page.publisher),
+        ]
+    } else {
+        vec![text("strong", &page.publisher).glyph(page.icon.path())]
+    };
     if !page.text.is_empty() {
         rows.push(text("p", &page.text));
     }
@@ -96,7 +100,14 @@ impl App {
     pub(super) fn workspace_cards(&self) -> Vec<Node> {
         self.workspace_plugins()
             .iter()
-            .map(|p| self.workspace_card(p))
+            .filter(|p| p.presentation == Presentation::Inline || p.navigation.is_empty())
+            .map(|p| {
+                if p.presentation == Presentation::Inline {
+                    self.workspace_card(p)
+                } else {
+                    self.plugin_link(p)
+                }
+            })
             .collect()
     }
 
@@ -123,26 +134,36 @@ impl App {
     pub(crate) fn campaign_cards(&self, count: usize) -> Vec<Node> {
         self.campaign_plugins()
             .iter()
-            .map(|page| self.campaign_card(page, count))
+            .filter(|p| p.presentation == Presentation::Inline || p.navigation.is_empty())
+            .map(|page| {
+                if page.presentation == Presentation::Inline {
+                    self.campaign_card(page, count)
+                } else {
+                    self.plugin_link(page)
+                }
+            })
             .collect()
     }
 
     pub(crate) fn dashboard_action(&mut self, action: &str) {
-        if self.modal != "x:status" {
-            return;
-        }
         let (binding, tab) = match action {
             "x:plugin-sessions" => (Section::Sessions, "Transcript"),
             "x:plugin-notebook" => (Section::Notebook, "Notebook"),
             _ => return,
         };
-        if self.tabs().contains(&tab)
-            && self
-                .campaign_plugins()
+        let allowed = if self.modal == "x:status" {
+            self.campaign_plugins()
                 .iter()
-                .any(|p| p.sections.contains(&binding))
-        {
-            if self.tab == tab {
+                .any(|p| p.presentation == Presentation::Inline && p.sections.contains(&binding))
+        } else {
+            self.active_surface().is_some_and(|(scope, p)| {
+                scope == super::surfaces::Scope::Campaign && p.sections.contains(&binding)
+            })
+        };
+        if allowed && self.tabs().contains(&tab) {
+            if self.tab == tab && self.modal != "x:status" {
+                self.end_surface();
+            } else if self.tab == tab {
                 self.close();
             } else {
                 self.go(tab);

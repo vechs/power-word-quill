@@ -9,6 +9,7 @@ mod library;
 mod licenses;
 mod manage;
 mod plugins;
+mod surfaces;
 mod policy;
 pub(crate) mod preferences;
 mod relay;
