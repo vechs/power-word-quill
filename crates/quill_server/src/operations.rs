@@ -147,7 +147,7 @@ impl Metrics {
     }
 
     fn append_reviews(&self, text: &mut String) {
-        text.push_str("# TYPE pwq_review_cleanup_failures_total counter\n");
+        text.push_str("# HELP pwq_review_cleanup_failures_total Failed review lease cleanup passes by stage.\n# TYPE pwq_review_cleanup_failures_total counter\n");
         for (stage, value) in ["begin", "expire", "observe", "commit"]
             .iter()
             .zip(&self.review_failures)
@@ -159,19 +159,21 @@ impl Metrics {
             )
             .expect("format metrics");
         }
-        for (name, value) in [
+        for (name, help, value) in [
             (
                 "pwq_review_cleanup_last_success_seconds",
+                "Unix time of the last successful review lease cleanup, or zero before the first success.",
                 &self.review_success,
             ),
             (
                 "pwq_review_oldest_expired_lease_seconds",
+                "Age of the oldest expired review lease at the last successful cleanup, in seconds.",
                 &self.review_overdue,
             ),
         ] {
             writeln!(
                 text,
-                "# TYPE {name} gauge\n{name} {}",
+                "# HELP {name} {help}\n# TYPE {name} gauge\n{name} {}",
                 value.load(Ordering::Relaxed)
             )
             .expect("format metrics");
@@ -518,6 +520,13 @@ mod tests {
         metrics.review_pass(Err(ReviewFailure::Commit));
         let mut text = String::new();
         metrics.append_reviews(&mut text);
+        for name in [
+            "pwq_review_cleanup_failures_total",
+            "pwq_review_cleanup_last_success_seconds",
+            "pwq_review_oldest_expired_lease_seconds",
+        ] {
+            assert_eq!(text.matches(&format!("# HELP {name} ")).count(), 1);
+        }
         assert!(text.contains(r#"pwq_review_cleanup_failures_total{stage="commit"} 1"#));
         assert!(text.contains("pwq_review_oldest_expired_lease_seconds 16"));
         assert!(metrics.review_success.load(Ordering::Relaxed) > 0);
