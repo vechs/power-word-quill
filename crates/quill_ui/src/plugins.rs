@@ -286,3 +286,63 @@ impl Controls {
         panel
     }
 }
+
+impl Controls {
+    /// Read-only scope cards. Hosts resolve the authorised selection before
+    /// rendering and again before allowing navigation. No identifiers cross
+    /// the presentation boundary.
+    pub fn plugin_dashboard(
+        self,
+        page: &Page,
+        workspace: (&str, usize),
+        campaign: Option<(&str, usize)>,
+        navigate: impl Fn(Section, &mut gpui::Window, &mut gpui::App) + 'static,
+        tr: fn(&'static str) -> &'static str,
+    ) -> Div {
+        let navigate = std::rc::Rc::new(navigate);
+        let mut panel = div().flex().flex_col().gap_2();
+        for &section in &page.sections {
+            let (title, value) = match section {
+                Section::WorkspaceOverview => (tr("Workspace"), workspace.0.to_owned()),
+                Section::WorkspaceCampaigns => (tr("Campaigns"), workspace.1.to_string()),
+                Section::CampaignOverview | Section::SessionCount => {
+                    let Some((name, count)) = campaign else {
+                        continue;
+                    };
+                    if section == Section::CampaignOverview {
+                        (tr("Campaign"), name.to_owned())
+                    } else {
+                        (tr("Sessions"), count.to_string())
+                    }
+                }
+                Section::Sessions | Section::Notebook if campaign.is_some() => {
+                    let label = if section == Section::Sessions {
+                        tr("Sessions")
+                    } else {
+                        tr("Notebook")
+                    };
+                    let action = std::rc::Rc::clone(&navigate);
+                    panel = panel.child(
+                        self.control(("plugin-destination", section as usize))
+                            .aria_label(page.section_title(section).unwrap_or(label).to_owned())
+                            .when(cfg!(target_os = "android"), |d| d.min_h(px(metrics::TOUCH)))
+                            .child(self.plugin_section(page, section, label))
+                            .on_click(move |_, win, cx| action(section, win, cx)),
+                    );
+                    continue;
+                }
+                _ => continue,
+            };
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .justify_between()
+                    .child(self.plugin_section(page, section, title))
+                    .child(self.caption(value).whitespace_normal()),
+            );
+        }
+        panel
+    }
+}

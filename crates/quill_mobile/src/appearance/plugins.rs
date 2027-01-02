@@ -1,7 +1,8 @@
 //! Render account pages in GPUI. Only text entry uses Android's input bridge.
 use super::*;
 use quill_design::plugins::{
-    Component, Page as PluginPage, Section, account_pages, offers::Summary, plan_page,
+    Component, Page as PluginPage, Section, account_pages, campaign_pages, offers::Summary,
+    plan_page, workspace_pages,
 };
 
 pub(super) struct Editor {
@@ -12,6 +13,7 @@ pub(super) struct Editor {
     loading: Option<Receiver<io::Result<serde_json::Value>>>,
     usage: Option<Summary>,
     compare: bool,
+    campaign: Option<String>,
 }
 
 impl Editor {
@@ -24,6 +26,7 @@ impl Editor {
             loading: None,
             usage: None,
             compare: false,
+            campaign: None,
         }
     }
 
@@ -68,6 +71,24 @@ impl Reader {
             })
     }
 
+    fn plugin_workspace(&self) -> Option<&quill_sync::Workspace> {
+        (self.remote
+            && self.state.status == Status::Connected
+            && self.state.account_id == self.appearance.scope
+            && self
+                .account_client()
+                .is_some_and(|client| Arc::ptr_eq(&self.state, &client.state())))
+        .then_some(self.state.workspace.as_ref())?
+    }
+
+    fn plugin_campaign(&self) -> Option<(&str, &str)> {
+        let id = self.campaign.as_deref()?;
+        if self.state.campaign_paused(id) {
+            return None;
+        }
+        Some((id, self.campaign_name()?))
+    }
+
     fn authorised_pages(&self) -> Vec<PluginPage> {
         let Some(base) = &self.appearance.base else {
             return Vec::new();
@@ -75,7 +96,7 @@ impl Reader {
         if !self.plugin_online() {
             return Vec::new();
         }
-        plan_page(
+        let mut pages = plan_page(
             base.plugins(),
             base.plan_url(&self.appearance.scope).is_some(),
         )
@@ -85,7 +106,61 @@ impl Reader {
                 .into_iter()
                 .filter(|page| !page.is_plan()),
         )
-        .collect()
+        .collect::<Vec<_>>();
+        if self.plugin_workspace().is_some() && self.state.catalog.is_some() {
+            pages.extend(workspace_pages(base.plugins()));
+            if self.plugin_campaign().is_some() {
+                pages.extend(campaign_pages(base.plugins()));
+            }
+        }
+        pages
+    }
+
+    fn plugin_scope_panel(&self, editor: &Editor, cx: &Context<Self>) -> Option<Div> {
+        let catalog = self.state.catalog.as_ref()?;
+        let workspace = self.plugin_workspace()?;
+        let ids = catalog
+            .sessions
+            .iter()
+            .map(|s| &s.campaign_id)
+            .chain(catalog.references.iter().map(|r| &r.campaign_id))
+            .filter(|id| !self.state.campaign_paused(id))
+            .collect::<std::collections::HashSet<_>>();
+        let campaign = self.plugin_campaign().map(|(id, name)| {
+            (
+                name,
+                catalog
+                    .sessions
+                    .iter()
+                    .filter(|s| s.campaign_id == id)
+                    .count(),
+            )
+        });
+        let id = editor.id;
+        let activate = cx.listener(move |r, section: &Section, _, cx| {
+            if let Some(open) = &r.appearance.plugin
+                && open.id == id
+                && open.page.sections.contains(section)
+                && r.plugin_campaign()
+                    .is_some_and(|(key, _)| open.campaign.as_deref() == Some(key))
+                && r.authorised_pages().contains(&open.page)
+            {
+                r.close_plugin();
+                match section {
+                    Section::Sessions => r.resume_sessions(),
+                    Section::Notebook => r.library_tab(true),
+                    _ => return,
+                }
+                cx.notify();
+            }
+        });
+        Some(Controls::new(colours(), 1.25).plugin_dashboard(
+            &editor.page,
+            (&workspace.name, ids.len()),
+            campaign,
+            move |section, w, cx| activate(&section, w, cx),
+            tr,
+        ))
     }
 
     fn load_usage(&mut self) {
@@ -118,7 +193,15 @@ impl Reader {
                             && r.appearance.plugin.is_none()
                             && r.authorised_pages().contains(&page)
                         {
-                            r.appearance.plugin = Some(Editor::open(page.clone()));
+                            let mut editor = Editor::open(page.clone());
+                            if r.appearance
+                                .base
+                                .as_ref()
+                                .is_some_and(|b| campaign_pages(b.plugins()).contains(&page))
+                            {
+                                editor.campaign = r.campaign.clone();
+                            }
+                            r.appearance.plugin = Some(editor);
                             if page.is_plan() {
                                 r.load_usage();
                             }
@@ -165,7 +248,9 @@ impl Reader {
 
     pub(crate) fn plugin_form(&self, cx: &Context<Self>) -> Option<Div> {
         let editor = self.appearance.plugin.as_ref()?;
-        if !self.authorised_pages().contains(&editor.page) {
+        if !self.authorised_pages().contains(&editor.page)
+            || editor.campaign.is_some() && editor.campaign != self.campaign
+        {
             return None;
         }
         let controls = Controls::new(colours(), 1.25);
@@ -178,6 +263,9 @@ impl Reader {
         );
         if !editor.page.text.is_empty() {
             panel = panel.child(label(editor.page.text.clone()).whitespace_normal());
+        }
+        if editor.page.component == Component::Dashboard {
+            panel = panel.child(self.plugin_scope_panel(editor, cx)?);
         }
         if editor.page.is_plan() {
             if editor.loading.is_some() {

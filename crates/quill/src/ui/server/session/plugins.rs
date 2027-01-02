@@ -1,10 +1,11 @@
 //! Each signed-in Preferences dialog owns its account plugin draft.
+pub(super) mod scope;
 use super::*;
 use quill_design::plugins::{Component, Kind, Page, account_pages};
 
 pub(super) struct Editor {
     id: Uuid,
-    page: Page,
+    pub(super) page: Page,
     inputs: Vec<Option<Field>>,
     values: Vec<String>,
 }
@@ -30,6 +31,7 @@ impl Editor {
     pub(super) fn render(
         &self,
         saving: bool,
+        dashboard: Option<&scope::Snapshot>,
         cx: &Context<Desktop>,
     ) -> (String, Div, Option<Stateful<Div>>) {
         let id = self.id;
@@ -57,6 +59,11 @@ impl Editor {
         )));
         if !self.page.text.is_empty() {
             panel = panel.child(label(self.page.text.clone()).whitespace_normal());
+        }
+        if self.page.component == Component::Dashboard
+            && let Some(scope) = dashboard
+        {
+            panel = panel.child(scope.panel(self, cx));
         }
         for (i, control) in self.page.controls.iter().enumerate() {
             let change = cx.listener(move |v, value: &String, _, cx| {
@@ -119,24 +126,17 @@ impl Desktop {
 
     pub(super) fn plugin_buttons(&self, form: &Personal, cx: &Context<Self>) -> Vec<Stateful<Div>> {
         let dialog = form.id;
-        let plan = self
-            .server
-            .account
-            .as_deref()
-            .and_then(signin::plan_url)
-            .and_then(|_| form.profile.plan_page());
-        plan.into_iter()
-            .chain(
-                account_pages(&form.profile.plugins)
-                    .into_iter()
-                    .filter(|p| !p.is_plan()),
-            )
+        self.plugin_pages(form)
+            .into_iter()
             .enumerate()
             .map(|(index, page)| {
                 controls()
                     .plugin_page(index, &page)
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(Dialog::Personal(form)) = &mut v.dialog
+                        if let Some(Dialog::Personal(current)) = &v.dialog
+                            && v.server.can_manage()
+                            && v.plugin_pages(current).contains(&page)
+                            && let Some(Dialog::Personal(form)) = &mut v.dialog
                             && form.id == dialog
                             && !form.saving
                             && form.plugin.is_none()
@@ -144,9 +144,7 @@ impl Desktop {
                         {
                             if page.is_plan() && form.profile.plan_page().as_ref() == Some(&page) {
                                 v.load_usage(cx);
-                            } else if !page.is_plan()
-                                && account_pages(&form.profile.plugins).contains(&page)
-                            {
+                            } else if !page.is_plan() {
                                 form.plugin = Some(Editor::open(page.clone(), cx));
                                 cx.notify();
                             }

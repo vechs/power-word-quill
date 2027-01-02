@@ -37,6 +37,7 @@ pub(in crate::ui) struct Personal {
     scope: Arc<AtomicBool>,
     usage: Option<usage::Usage>,
     plugin: Option<plugins::Editor>,
+    dashboard: Option<plugins::scope::Snapshot>,
     id: Uuid,
 }
 
@@ -78,6 +79,11 @@ impl Desktop {
     // Reuse the device credential. A 401 invalidates the shared Api. Network
     // failures, old servers and workspace access errors do not end the login.
     pub(in crate::ui) fn load_personal(&mut self, page: Option<AccountPage>, cx: &Context<Self>) {
+        let selection = if matches!(page, Some(AccountPage::Preferences)) {
+            plugins::scope::Selection::current(self)
+        } else {
+            None
+        };
         let panel = &mut self.server;
         let Some(api) = panel
             .account
@@ -89,9 +95,11 @@ impl Desktop {
         let stop = Arc::clone(&panel.stop);
         panel.next_check = std::time::Instant::now() + Duration::from_secs(300);
         let check = panel.next_check;
-        let req = self
-            .runtime
-            .spawn_blocking(move || api.get::<Preferences>("account/settings").ok());
+        let req = self.runtime.spawn_blocking(move || {
+            let profile = api.get::<Preferences>("account/settings").ok()?;
+            let dashboard = selection.and_then(|s| s.snapshot(&api, &profile.plugins));
+            Some((profile, dashboard))
+        });
         cx.spawn(async move |this, cx| {
             let result = req.await.ok().flatten();
             let _ = this.update(cx, |v, cx| {
@@ -105,7 +113,7 @@ impl Desktop {
                     v.poll_server(cx);
                     return;
                 }
-                if let Some(profile) = result {
+                if let Some((profile, dashboard)) = result {
                     v.receive_appearance(&profile, cx);
                     let changed = v.server.display_name != profile.display_name;
                     v.server.display_name.clone_from(&profile.display_name);
@@ -123,6 +131,7 @@ impl Desktop {
                             scope: Arc::clone(&stop),
                             usage: None,
                             plugin: None,
+                            dashboard,
                             id: Uuid::new_v4(),
                         })));
                         cx.notify();
@@ -150,7 +159,7 @@ impl Desktop {
             && form.id.is_nil()
             && let Some(editor) = &form.plugin
         {
-            return editor.render(false, cx);
+            return editor.render(false, None, cx);
         }
         #[cfg(pwq_knowledge_capture)]
         if self.settings.demo
@@ -187,7 +196,14 @@ impl Desktop {
             );
         }
         if let Some(editor) = &form.plugin {
-            return editor.render(form.saving, cx);
+            if !self.plugin_pages(form).contains(&editor.page) {
+                return (
+                    tr("Preferences").into(),
+                    div().child(label(tr(LOGIN_CHANGED))),
+                    None,
+                );
+            }
+            return editor.render(form.saving, self.current_dashboard(form), cx);
         }
         let mut view = div()
             .flex()

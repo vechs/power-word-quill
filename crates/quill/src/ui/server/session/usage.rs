@@ -166,6 +166,7 @@ impl Desktop {
             scope: Arc::default(),
             id: Uuid::nil(),
             plugin: None,
+            dashboard: None,
             usage: Some(Usage::Ready(
                 quill_design::plugins::account_plan(&example)
                     .and_then(|page| page.plan_summary(&example))
