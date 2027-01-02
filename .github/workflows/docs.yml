@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'docs/**'
+      - 'README.md'
+      - 'scripts/tour.py'
+      - 'scripts/tour.csv'
+      - 'tests/studio/docs-tour.mjs'
       - 'plugins/library/**'
       - 'plugins/site/**'
       - 'crates/quill_plugin_library/**'
@@ -21,6 +25,10 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'README.md'
+      - 'scripts/tour.py'
+      - 'scripts/tour.csv'
+      - 'tests/studio/docs-tour.mjs'
       - 'plugins/library/**'
       - 'plugins/site/**'
       - 'crates/quill_plugin_library/**'
@@ -61,6 +69,7 @@ jobs:
           python -B plugins/library/test_oci.py target/debug/check-library
       - run: zensical build --clean --strict
       - run: python plugins/site/build.py
+      - run: python scripts/tour.py prepare
       - name: Check PWQ Server Compose downloads
         run: |
           for file in compose.yaml worker.yaml worker.env.example editor.yaml; do
