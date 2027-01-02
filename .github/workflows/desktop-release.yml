@@ -338,8 +338,8 @@ jobs:
           swiftc -warnings-as-errors platform/macos/ServerKeychain.swift tests/build/ServerKeychainTests.swift -o "$RUNNER_TEMP/test-server-keychain"
           "$RUNNER_TEMP/test-server-keychain"
           bash tests/microphone/check.sh
-          cargo test --locked --workspace --target-dir .build/gpui-desktop
-          cargo test --locked -p quill_core --target-dir .build/gpui-desktop streamable_http_auth_scope_and_lifecycle -- --ignored
+          cargo test --locked --workspace --target-dir "$(bash scripts/desktop-target.sh)"
+          cargo test --locked -p quill_core --target-dir "$(bash scripts/desktop-target.sh)" streamable_http_auth_scope_and_lifecycle -- --ignored
 
   sign-macos:
     name: Sign and notarise macOS ARM64

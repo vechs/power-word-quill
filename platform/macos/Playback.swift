@@ -4,16 +4,16 @@ import AVFoundation
 // Keep three 40 ms slots in flight and prime two before starting the player.
 // Only the last buffer needs to wait for Bluetooth/device presentation latency.
 func streamPlayback(
-    read: () -> AVAudioPCMBuffer?,
+    read: () throws -> AVAudioPCMBuffer?,
     start: () -> Void,
     schedule: (AVAudioPCMBuffer, AVAudioPlayerNodeCompletionCallbackType, @escaping AVAudioPlayerNodeCompletionHandler) -> Void
-) {
+) rethrows {
     let slots = DispatchSemaphore(value: 3)
     let drain = DispatchGroup()
     var prime = 2
-    var pending = read()
+    var pending = try read()
     while let buffer = pending {
-        pending = read()
+        pending = try read()
         let last = pending == nil
         slots.wait()
         drain.enter()

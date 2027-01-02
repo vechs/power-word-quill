@@ -7,6 +7,7 @@ pub(crate) mod sound_check;
 mod space;
 pub(crate) mod speakers;
 pub(crate) mod table_check;
+mod tools;
 use crate::store::{self, Library, Line, Settings};
 use quill_core::{
     StorageResult,
@@ -32,6 +33,9 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc::UnboundedSender;
+#[cfg(not(target_os = "linux"))]
+pub(crate) use tools::native_helper;
+pub use tools::{command, packaged_file, tool};
 use uuid::Uuid;
 
 const RATE: f64 = 16_000.;
@@ -94,45 +98,6 @@ pub enum Event {
         voiced_at: Option<f64>,
     },
     Finished(Option<String>),
-}
-
-pub fn packaged_file(relative: &str) -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(|directory| directory.join(relative)))
-        .filter(|path| path.is_file())
-}
-
-pub fn tool(name: &str) -> PathBuf {
-    let executable = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let local =
-        packaged_file(&executable).or_else(|| packaged_file(&format!("tools/{executable}")));
-    #[cfg(target_os = "macos")]
-    let local = local.or_else(|| {
-        ["/opt/homebrew/bin", "/usr/local/bin"]
-            .iter()
-            .map(|path| Path::new(path).join(&executable))
-            .find(|p| p.is_file())
-    });
-    local.unwrap_or_else(|| PathBuf::from(executable))
-}
-
-pub fn command(name: &str) -> Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let mut cmd = if name == "power-word-quill-media" {
-            let mut cmd = Command::new(std::env::current_exe().expect("desktop executable"));
-            cmd.arg("--media");
-            cmd
-        } else {
-            Command::new(tool(name))
-        };
-        cmd.creation_flags(0x08000000);
-        cmd
-    }
-    #[cfg(not(windows))]
-    Command::new(tool(name))
 }
 
 pub fn run_ffmpeg(
@@ -460,15 +425,15 @@ pub fn play(
         mixer,
         speed,
         speaker,
-        &mut playback_command(target),
+        &mut playback_command(target)?,
         Stdio::inherit(),
     )
 }
 
-fn playback_command(target: Option<&str>) -> Command {
+fn playback_command(target: Option<&str>) -> io::Result<Command> {
     #[cfg(not(target_os = "linux"))]
     let player = {
-        let mut player = command("power-word-quill-media");
+        let mut player = native_helper()?;
         player.args(["play", target.unwrap_or_default()]);
         player
     };
@@ -486,7 +451,7 @@ fn playback_command(target: Option<&str>) -> Command {
         player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
         player
     };
-    player
+    Ok(player)
 }
 
 fn play_into(
@@ -848,7 +813,7 @@ impl AudioInput {
                     "Choose Discord in the macOS picker.",
                 )));
             }
-            let mut helper = command("power-word-quill-media");
+            let mut helper = native_helper()?;
             helper.args([
                 if array { "array" } else { "mic" },
                 target.unwrap_or_default(),
@@ -857,7 +822,7 @@ impl AudioInput {
         };
         #[cfg(target_os = "windows")]
         let command = {
-            let mut helper = command("power-word-quill-media");
+            let mut helper = native_helper()?;
             helper.args([
                 if array {
                     "array"
@@ -932,7 +897,11 @@ impl AudioInput {
                 source.name()
             ))
         })?;
-        let mut output = child.stdout.take().expect("Audio stdout was piped");
+        let Some(mut output) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("Capture output is unavailable."));
+        };
         let id = Arc::new(());
         let reader_id = Arc::clone(&id);
         let reader = thread::spawn(move || {
@@ -974,7 +943,8 @@ impl AudioInput {
     }
 
     fn ended(&mut self) -> bool {
-        self.child.try_wait().is_ok_and(|status| status.is_some())
+        self.reader.as_ref().is_none_or(JoinHandle::is_finished)
+            || !matches!(self.child.try_wait(), Ok(None))
     }
 }
 
@@ -1111,7 +1081,8 @@ impl Devices {
 
     #[cfg(not(target_os = "linux"))]
     pub fn scan() -> Result<Self, String> {
-        let output = command("power-word-quill-media")
+        let output = native_helper()
+            .map_err(|e| e.to_string())?
             .arg("devices")
             .output()
             .map_err(|e| e.to_string())?;
@@ -1190,6 +1161,14 @@ fn discord_node() -> StorageResult<Option<String>> {
 type DecodeJob = (Source, SpeechPacket, f64, f64);
 type Decoder = (mpsc::SyncSender<DecodeJob>, JoinHandle<()>);
 
+/// Equal evidence from overlapping speakers cannot identify a single actor.
+fn strongest_speaker(counts: &BTreeMap<String, usize>) -> Option<&str> {
+    let best = counts.values().copied().max().filter(|&n| n > 0)?;
+    let mut leaders = counts.iter().filter(|(_, n)| **n == best);
+    let (name, _) = leaders.next()?;
+    leaders.next().is_none().then_some(name.as_str())
+}
+
 fn phrase_line(
     session: Uuid,
     started: f64,
@@ -1200,11 +1179,9 @@ fn phrase_line(
     words: Vec<quill_core::timing::Word>,
 ) -> (Line, Option<String>) {
     let durations = packet.metadata.speaker_counts;
-    let winner = durations
-        .iter()
-        .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| b.cmp(a)))
-        .map(|(name, _)| name.clone())
-        .filter(|name| *name != packet.metadata.speaker);
+    let winner = strongest_speaker(&durations)
+        .filter(|name| *name != packet.metadata.speaker)
+        .map(str::to_owned);
     let line = Line {
         id: Uuid::new_v4(),
         session,
@@ -1849,6 +1826,96 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn labelled_attribution_keeps_track_identity_and_abstains_on_ties() -> io::Result<()> {
+        let settings = Settings::default();
+        let session = Uuid::new_v4();
+        let isolated = [
+            Source::Speaker(Uuid::new_v4(), "Casey".into()),
+            Source::Speaker(Uuid::new_v4(), "Rún".into()),
+            Source::Speaker(Uuid::new_v4(), "Guest".into()),
+        ];
+        let mut hits = [0; 3];
+        let mut worst_error = 0.0_f64;
+        // Alternate solo, partial overlap and a complete tie. Every isolated
+        // guest leaves and rejoins after a long gap on the shared clock.
+        for burst in 0..90 {
+            let start = 12. + f64::from(burst) * 20.;
+            let pause = f64::from(burst / 10);
+            let mut tracks = isolated.each_ref().map(Channel::new);
+            let mut mixed = Channel::new(&Source::Discord);
+            for frame in 0..20 {
+                let time = start + f64::from(frame) * 0.02;
+                let mut activity = Activity::default();
+                activity.names.insert("Rún".into());
+                if burst % 3 == 2 || (burst % 3 == 1 && frame < 8) {
+                    activity.names.insert("Casey".into());
+                }
+                for (channel, source) in tracks
+                    .iter_mut()
+                    .zip(&isolated)
+                    .chain(std::iter::once((&mut mixed, &Source::Discord)))
+                {
+                    let Some((at, prior)) = channel.advance(time, source) else {
+                        return Err(io::Error::other("missing fresh block"));
+                    };
+                    assert!(prior.is_none());
+                    assert!(
+                        channel
+                            .ingest(source, &[0.15; CHUNK], at, 0.15, &activity, &settings)
+                            .is_none()
+                    );
+                    if matches!(source, Source::Speaker(..)) {
+                        assert!(channel.advance(time, source).is_none());
+                    }
+                }
+            }
+            for (i, (channel, source)) in tracks.into_iter().zip(&isolated).enumerate() {
+                let packet = channel
+                    .finish(source)
+                    .ok_or_else(|| io::Error::other("missing track"))?;
+                let (line, winner) = phrase_line(
+                    session,
+                    100.,
+                    pause,
+                    source,
+                    packet,
+                    "Fixture".into(),
+                    vec![],
+                );
+                let offset = line.recording_offset.unwrap_or(line.time - 100.);
+                worst_error = worst_error.max((offset - (start - pause)).abs());
+                hits[i] +=
+                    i32::from(line.speaker == ["Casey", "Rún", "Guest"][i] && winner.is_none());
+            }
+            let packet = mixed
+                .finish(&Source::Discord)
+                .ok_or_else(|| io::Error::other("missing mix"))?;
+            let (line, winner) = phrase_line(
+                session,
+                100.,
+                pause,
+                &Source::Discord,
+                packet,
+                "Fixture".into(),
+                vec![],
+            );
+            assert_eq!(
+                line.speaker,
+                if burst % 3 == 0 {
+                    "Rún"
+                } else {
+                    "Casey / Rún"
+                }
+            );
+            assert_eq!(winner.as_deref(), (burst % 3 == 1).then_some("Rún"));
+        }
+        println!("Attributed per track out of 90: {hits:?}, maximum clock error {worst_error}s");
+        assert_eq!(hits, [90; 3]);
+        assert!(worst_error < 0.001);
+        Ok(())
+    }
+
+    #[test]
     fn independent_inputs_preserve_overlaps_and_are_not_relabelled_from_screen() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("recording.wav");
@@ -2239,6 +2306,25 @@ mod tests {
         );
         stop.store(true, Ordering::Release);
         assert!(!check(&[Microphone, Discord], true, None).expect("capture startup result"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_helper_and_short_pcm_are_never_ready() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (pcm, blocks) = mpsc::channel();
+        let (notify, ready) = mpsc::channel();
+        let missing = Command::new(temp.path().join("missing"));
+        assert!(AudioInput::spawn(missing, Source::Microphone, pcm.clone(), None).is_err());
+        let mut truncated = Command::new("/bin/sh");
+        truncated.args(["-c", "printf x"]);
+        let _input = AudioInput::spawn(truncated, Source::Microphone, pcm, Some(notify))?;
+        assert!(matches!(
+            ready.recv_timeout(Duration::from_secs(3)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        assert!(blocks.try_recv().is_err());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]

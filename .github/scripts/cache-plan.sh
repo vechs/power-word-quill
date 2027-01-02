@@ -15,8 +15,8 @@ native_sources() {
 case "$1" in
     macos-arm64)
         native_sources scripts/{downloads,whisper-source,build-mac-whisper,build-ffmpeg}.sh
+        echo "workspaces=. -> $(bash scripts/desktop-target.sh)"
         cat <<'PLAN'
-workspaces=. -> .build/gpui-desktop
 native<<END
 .build/whisper-adapter/libCallWhisper.dylib
 .build/ffmpeg-sources

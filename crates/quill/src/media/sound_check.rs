@@ -176,7 +176,7 @@ impl Sample {
     }
 
     pub(crate) fn play(&self, target: Option<&str>) -> io::Result<Player> {
-        self.play_into(&mut playback_command(target))
+        self.play_into(&mut playback_command(target)?)
     }
 
     fn play_into(&self, command: &mut Command) -> io::Result<Player> {

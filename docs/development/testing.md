@@ -1,5 +1,10 @@
 # Test the desktop and core
 
+On macOS, run desktop tests from the repository root with
+`cargo test --locked -p power-word-quill --target-dir "$(bash scripts/desktop-target.sh)"`.
+The packaging, warm cache and release jobs use this same path. Each physical checkout gets its own target because the Metal renderer needs an absolute GPUI source path. Avoid sharing a plain Cargo target directory between worktrees.
+
+
 The default backend build uses the platform Documents directory and requires neither Apple frameworks nor a Whisper installation. The macOS release links whisper.cpp with Metal.
 
 Run checks from the repository root. On macOS and Linux, include the Wayland probe with `--workspace`. On Windows omit `--workspace` to check the desktop and core only. Use `cargo test --locked -p quill_core` to test the core on its own.
@@ -261,6 +266,16 @@ Each run opens five new sessions and then reopens them with a warm index. **Read
 Run `python3 scripts/benchmark-desktop.py --frames --update-handoff` in a graphical session. The hidden window opens a disposable campaign. Ordinary **Save** should reload the campaign. **Download & Install** must save without starting another feed scan. The check exercises a stale Settings dialog, pending publication, a broken approval pipe and successful application exit. It simulates the helper’s approval pipe and leaves installed applications untouched.
 
 ## Evaluate Discord speaking events
+
+Run the desktop attribution test with synthetic 20 ms blocks and the same speech gates used by live capture.
+
+```sh
+cargo test --locked -p power-word-quill labelled_attribution -- --nocapture
+cargo test --locked -p power-word-quill media::backlog
+```
+
+Each isolated track must keep all 90 labels, including a guest and a non-ASCII name, despite duplicate frames and unrelated on-screen names. Require less than 1 ms of error on the compact recording clock. The 90 mixed phrases include equal groups of solo speech, overlap with a clear leader and exact ties. Ties must retain both names and nominate no winner. The backlog checks include a truncated spill file, order after read recovery and packet-specific clocks. These tests measure metadata handling with known inputs. They cannot predict word accuracy or establish access to any Discord API.
+
 
 The desktop continues to read visible speaking rings. The [Discord Social SDK Client reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html) documents a separate **desktop guild voice** path. `SubscribeDiscordClientGuildVoiceChannel` requires full social access. Both `SetDiscordClientGuildVoiceSpeakingStartedCallback` and `SetDiscordClientGuildVoiceSpeakingStoppedCallback` receive a channel ID and a user ID. Their signatures include no audio or capture timestamp. The [C++ setup guide](https://docs.discord.com/developers/discord-social-sdk/getting-started/using-c%2B%2B) describes enabling the SDK and communication scopes. Presence alone is insufficient.
 

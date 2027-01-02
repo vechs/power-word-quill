@@ -57,10 +57,7 @@ pub(super) fn save(plan: &Plan, sequence: usize, job: DecodeJob) -> StorageResul
         speaker,
         speaker_counts,
     } = packet.metadata;
-    let winner = speaker_counts
-        .iter()
-        .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| b.cmp(a)))
-        .map_or(speaker.as_str(), |(name, _)| name);
+    let winner = super::strongest_speaker(&speaker_counts).unwrap_or(&speaker);
     let roles = plan
         .roles
         .lock()

@@ -105,7 +105,7 @@ impl Capture {
     }
 
     pub async fn start(_: CaptureSource) -> Result<Self> {
-        let result = media::command("power-word-quill-media")
+        let result = media::native_helper()?
             .arg("check")
             .output()?;
         if !result.status.success() {
@@ -134,12 +134,12 @@ impl Capture {
         Ok(())
     }
 
-    pub fn frames(&self, width: usize, height: usize) -> Command {
-        let mut command = media::command("power-word-quill-media");
+    pub fn frames(&self, width: usize, height: usize) -> std::io::Result<Command> {
+        let mut command = media::native_helper()?;
         command
             .arg("frames")
             .arg(width.to_string())
             .arg(height.to_string());
-        command
+        Ok(command)
     }
 }

@@ -270,7 +270,7 @@ if RUNNER_OS=Windows RUNNER_ARCH=X64 bash .github/scripts/prepare-runner.sh wind
 for target in macos-arm64 linux-{amd64,arm64} windows-{amd64,arm64}; do
     plan=$(bash .github/scripts/cache-plan.sh "$target")
     case "$target" in
-        macos-*) cargo=gpui-desktop; library=whisper-adapter/libCallWhisper.dylib
+        macos-*) cargo=$(bash scripts/desktop-target.sh); cargo=${cargo#.build/}; library=whisper-adapter/libCallWhisper.dylib
                  grep -Fxq '.build/ffmpeg/*/ffmpeg-*/ffprobe' <<< "$plan" ;;
         linux-*) cargo="$target/desktop-target"; library="$target/whisper-adapter/libCallWhisper.so" ;;
         windows-*) cargo="$target/rust"; library="$target/whisper-adapter/Release/CallWhisper.dll"
@@ -292,7 +292,11 @@ if bash .github/scripts/cache-plan.sh all >/dev/null 2>&1; then exit 1; fi
     cp -R .github/scripts "$scratch/inputs/.github/"
     cp -R adapters/whisper "$scratch/inputs/adapters/"
     cd "$scratch/inputs"
+    target=$(bash scripts/desktop-target.sh)
+    [[ "$target" == .build/gpui-desktop/* ]]
+    [[ "$target" != "$(cd "$root" && bash scripts/desktop-target.sh)" ]]
     mac=$(bash .github/scripts/cache-plan.sh macos-arm64)
+    grep -Fxq "workspaces=. -> $target" <<< "$mac"
     linux=$(bash .github/scripts/cache-plan.sh linux-arm64)
     win=$(bash .github/scripts/cache-plan.sh windows-arm64)
     echo test >> scripts/profile-compiler.py

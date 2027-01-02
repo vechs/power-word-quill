@@ -120,6 +120,18 @@ python3 scripts/backup-library.py --repository "$repo" --password-file "$key" re
 
 The check reads all repository data. A [verified restore](https://restic.readthedocs.io/en/stable/050_restore.html) needs a new directory outside the original root. By default it uses the newest completed snapshot. Add `--snapshot` followed by a full ID from `list` to choose another. Leave the original library intact. If verification fails, treat the destination as incomplete and retry into a different directory. Before adopting a restore, check the campaign catalogue, several older entries, highlights, playback around a merge and shared audio.
 
+### Rehearse a complete desktop recovery
+
+For a repeatable drill, keep PWQ closed from before taking a fresh snapshot until the comparison completes. Restore that snapshot into a new directory as above. Before opening either copy, compare the original with the restored folder.
+
+```sh
+python3 scripts/backup-library.py --repository "$repo" --password-file "$key" verify-restore "$library" "$HOME/PWQ-restore-test"
+```
+
+This reads each included file in both trees, including large recordings in 1 MiB chunks. It checks relative paths, empty directories and SHA-256 digests. The comparison applies the backup omissions only to the original. An unexpected restored registration file or cache fails the drill. Links, files shared between the two trees and changes during the scan can also cause failure. The command keeps its comparison in memory and prints aggregate counts without listing private names or hashes.
+
+A nonzero exit means the two trees could not be verified as equal. Check that you chose the right snapshot. An older snapshot can correctly differ from today's library. Keep both copies intact, repeat with a fresh snapshot and unused destination, and postpone pruning. If the original is unavailable, use Restic verification and the manual playback checks above. Matching bytes alone cannot establish whether the original was complete or whether server grants still work.
+
 ### Retention
 
 Preview the [retention policy](https://restic.readthedocs.io/en/stable/060_forget.html) after a successful restore test.

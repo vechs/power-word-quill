@@ -148,26 +148,33 @@ struct MacMedia {
                 throw AppError.message("Could not select playback device.")
             }
         }
-        let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1) else {
+            throw AppError.message("Could not configure the playback format.")
+        }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
         try engine.start()
+        defer { engine.stop() }
         // Read whole Int16 frames even when FFmpeg splits a sample across writes.
         var input = [Int16](repeating: 0, count: 640)
-        streamPlayback(read: {
-            let n = input.withUnsafeMutableBufferPointer { samples in
-                fread(samples.baseAddress!, MemoryLayout<Int16>.size, samples.count, stdin)
+        try streamPlayback(read: {
+            let n = try input.withUnsafeMutableBufferPointer { samples in
+                guard let base = samples.baseAddress else {
+                    throw AppError.message("Could not allocate the playback input.")
+                }
+                return fread(base, MemoryLayout<Int16>.size, samples.count, stdin)
             }
             guard n > 0 else { return nil }
-            let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
+            guard let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)),
+                  let output = pcm.floatChannelData?.pointee else {
+                throw AppError.message("Could not allocate the playback buffer.")
+            }
             pcm.frameLength = pcm.frameCapacity
-            let output = pcm.floatChannelData![0]
             for i in 0..<n { output[i] = Float(Int16(littleEndian: input[i])) / 32768 }
             return pcm
         }, start: { player.play() }) { pcm, type, complete in
             player.scheduleBuffer(pcm, completionCallbackType: type, completionHandler: complete)
         }
-        engine.stop()
         if ferror(stdin) != 0 { throw AppError.message("Could not read playback audio.") }
     }
 }

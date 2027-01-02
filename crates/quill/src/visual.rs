@@ -65,11 +65,22 @@ impl Monitor {
         events: UnboundedSender<Message>,
     ) -> Self {
         #[cfg(target_os = "macos")]
-        let (child, pending) = (None, capture.frames.take().expect("one monitor per share"));
+        let (child, pending) = {
+            let Some(frames) = capture.frames.take() else {
+                let _ = events.send(Message::Status(
+                    crate::i18n::tr("Speaker detection is already running.").into(),
+                ));
+                return Self(None);
+            };
+            (None, frames)
+        };
         #[cfg(not(target_os = "macos"))]
         let (child, pending) = {
-            let mut command = capture.frames(WIDTH, HEIGHT);
-            let mut child = match command.stdout(Stdio::piped()).spawn() {
+            #[cfg(windows)]
+            let command = capture.frames(WIDTH, HEIGHT);
+            #[cfg(target_os = "linux")]
+            let command: io::Result<_> = Ok(capture.frames(WIDTH, HEIGHT));
+            let mut child = match command.and_then(|mut cmd| cmd.stdout(Stdio::piped()).spawn()) {
                 Ok(child) => child,
                 Err(error) => {
                     let _ = events.send(Message::Status(crate::i18n::tr_format!(

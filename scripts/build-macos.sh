@@ -4,6 +4,7 @@ set -euo pipefail
 # deployment target for host proc macros loaded by rustc during compilation.
 unset MACOSX_DEPLOYMENT_TARGET
 build="$PWD/.build"
+desktop_target=$(bash scripts/desktop-target.sh)
 upstream="$WHISPER_SOURCE"
 source platform/macos/distribution.sh
 distribution=${PWQ_DISTRIBUTE:-0}
@@ -53,7 +54,7 @@ fi
 bash scripts/build-mac-whisper.sh
 export CALL_NOTES_WHISPER_LIB_DIR="$build/whisper-adapter"
 MACOSX_DEPLOYMENT_TARGET=15.0 "$CARGO" build --profile "$PWQ_DESKTOP_PROFILE" --locked --features live-whisper \
-    -p power-word-quill --target-dir "$build/gpui-desktop"
+    -p power-word-quill --target-dir "$desktop_target"
 mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources}
 bash scripts/build-ffmpeg.sh "$app"
 cp platform/macos/Info.plist "$app/Contents/"
@@ -65,7 +66,7 @@ python3 scripts/whisper-models.py --stage "$build" "$app/Contents/Resources"
 rm -f -- "$app/Contents/Resources/Codex.pdf" "$app/Contents/MacOS/call-notes-media"
 
 cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
-cp "$build/gpui-desktop/$PWQ_DESKTOP_PROFILE/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
+cp "$desktop_target/$PWQ_DESKTOP_PROFILE/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
 swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
     platform/macos/MacMedia.swift platform/macos/AudioNormalizer.swift platform/macos/Playback.swift -o "$app/Contents/MacOS/power-word-quill-media"
 pwq_sign_bundle "$app" "$identity" "$distribution"

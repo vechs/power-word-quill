@@ -131,11 +131,41 @@ pub(super) struct Index {
     #[serde(default)]
     choices: std::collections::HashMap<String, Vec<Value>>,
 }
-struct Cached {
-    stamp: (SystemTime, u64),
-    index: Arc<Index>,
+#[derive(PartialEq)]
+struct Stamp {
+    path: std::path::PathBuf,
+    modified: SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    #[cfg(not(unix))]
+    created: Option<SystemTime>,
 }
-static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
+
+impl Stamp {
+    fn current(path: &std::path::Path, meta: &std::fs::Metadata) -> Option<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        if !meta.is_file() || meta.len() > MAX {
+            return None;
+        }
+        Some(Self {
+            path: path.to_owned(),
+            modified: meta.modified().ok()?,
+            len: meta.len(),
+            #[cfg(unix)]
+            identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+            #[cfg(not(unix))]
+            created: meta.created().ok(),
+        })
+    }
+}
+
+struct Cached {
+    stamp: Stamp,
+    index: std::sync::OnceLock<Option<Arc<Index>>>,
+}
+static CACHE: Mutex<Option<Arc<Cached>>> = Mutex::new(None);
 // v14 NPC public notes and embedded text increase the source index beyond 32 MiB.
 const MAX: u64 = 48 * 1024 * 1024;
 
@@ -155,16 +185,44 @@ fn mechanics_only(value: &Value) -> bool {
 
 pub(super) fn read_index() -> Option<Arc<Index>> {
     let path = env::var_os("PWQ_PF2E_CACHE")?;
-    let mut cache = CACHE.lock().ok()?;
+    load(std::path::Path::new(&path), &CACHE)
+}
+
+fn load(path: &std::path::Path, cache: &Mutex<Option<Arc<Cached>>>) -> Option<Arc<Index>> {
     let file = std::fs::File::open(path).ok()?;
-    let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > MAX {
+    let stamp = Stamp::current(path, &file.metadata().ok()?)?;
+    // Single flight per revision. A replacement never waits for an old parse.
+    let entry = {
+        let mut slot = cache.lock().ok()?;
+        if let Some(hit) = slot.as_ref().filter(|old| old.stamp == stamp) {
+            Arc::clone(hit)
+        } else {
+            let next = Arc::new(Cached {
+                stamp,
+                index: std::sync::OnceLock::new(),
+            });
+            let previous = slot.replace(Arc::clone(&next));
+            drop(slot);
+            drop(previous);
+            next
+        }
+    };
+    let index = entry.index.get_or_init(|| parse(file));
+    if index.is_none() {
+        // A transient read error must not permanently disable this revision.
+        let mut slot = cache.lock().ok()?;
+        if slot.as_ref().is_some_and(|v| Arc::ptr_eq(v, &entry)) {
+            *slot = None;
+        }
         return None;
     }
-    let stamp = (metadata.modified().ok()?, metadata.len());
-    if let Some(old) = cache.as_ref().filter(|v| v.stamp == stamp) {
-        return Some(Arc::clone(&old.index));
+    if entry.stamp != Stamp::current(path, &std::fs::metadata(path).ok()?)? {
+        return None;
     }
+    index.as_ref().map(Arc::clone)
+}
+
+fn parse(file: std::fs::File) -> Option<Arc<Index>> {
     let mut bytes = Vec::new();
     file.take(MAX + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > MAX {
@@ -206,13 +264,9 @@ pub(super) fn read_index() -> Option<Arc<Index>> {
             })
     });
     index.retain_templates();
-    let index = Arc::new(index);
-    *cache = Some(Cached {
-        stamp,
-        index: Arc::clone(&index),
-    });
-    Some(index)
+    Some(Arc::new(index))
 }
+
 // Only aggregate licence decisions and publication labels enter the local
 // operator console. Do not expose source records, credits or filesystem paths.
 pub(crate) fn review_queue() -> Value {
@@ -461,6 +515,37 @@ pub(crate) async fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replacement_with_equal_mtime_and_length_invalidates_the_catalogue() {
+        let dir = tempfile::tempdir().expect("temporary index");
+        let path = dir.path().join("index");
+        let tmp = dir.path().join("new");
+        let slot = Mutex::new(None);
+        let install = |revision: &str| {
+            let row = json!({"system":"pf2e","revision":revision,"entries":[],"sources":{},
+                "format":6,"projection":"reviewed-content-v1"});
+            std::fs::write(&tmp, row.to_string()).expect("write");
+            std::fs::File::options()
+                .write(true)
+                .open(&tmp)
+                .expect("open")
+                .set_modified(
+                    SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+                )
+                .expect("mtime");
+            std::fs::rename(&tmp, &path).expect("publish");
+        };
+        install("a");
+        let old = load(&path, &slot).expect("first");
+        assert!(Arc::ptr_eq(&old, &load(&path, &slot).expect("reuse")));
+        install("b");
+        assert_eq!(load(&path, &slot).expect("second").revision, "b");
+        std::fs::write(&path, "invalid").expect("damage");
+        assert!(load(&path, &slot).is_none());
+        install("c");
+        assert_eq!(load(&path, &slot).expect("restored").revision, "c");
+    }
+
     #[test]
     #[ignore = "requires a locally generated PWQ_PF2E_CACHE"]
     fn all_indexed_monsters_are_reachable() {

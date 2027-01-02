@@ -14,6 +14,8 @@ For a linked campaign, **Members** opens campaign management in your browser. Wo
 
 Use the pencil beside the campaign or **Settings → General → Edit campaign…** to update a campaign. Use the **Speaker** column to manage Discord display names. Check **GM** beside a speaker to designate the game master. Checking another speaker moves the selection. Uncheck the current GM to leave the role empty. Power Word Quill uses the list to match live speaking indicators and populate the speaker picker. Set a member’s **Default Actor** to fill in the actor when their Discord speech is transcribed.
 
+When visible speakers overlap, desktop capture keeps the names together. If the longest speaking times tie, neither person is selected as dominant. A separately labelled speaker track keeps its own identity regardless of the screen.
+
 The **GM** checkbox identifies a voice for transcription and the **GM Actor** picker. It never changes who owns a campaign on PWQ Server or who can run the game in Foundry. To give someone else the server campaign’s GM rights, [transfer the campaign](../server/collaboration.md#leave-a-campaign).
 
 The optional **Level** field beside **Default Actor** accepts a whole number from 1 to 20. Leave it blank if the speaker has no character or the level is unknown. The value follows a speaker rename in the editor. Clearing the field or removing the speaker clears the level. It synchronises with the private roster when roster sync is enabled. It does not change a server account or assign a player to a speaker.

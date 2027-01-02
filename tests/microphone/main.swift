@@ -124,3 +124,16 @@ for count in [0, 1, 2, 120] {
     check(starts == (count == 0 ? [] : [min(count, 2)]), "Prime once, including short clips")
 }
 print("PASS: playback primes and drains without waiting for device latency between buffers")
+
+// Stop while the next buffer is being prepared. The caller must see an error
+// instead of treating a failed decoder or allocator as ordinary end of input.
+do {
+    var attempt = 0
+    try streamPlayback(read: {
+        attempt += 1
+        guard attempt < 3 else { throw AppError.message("Synthetic decoder failure") }
+        return pcm
+    }, start: { check(false, "Cancelled before priming") }, schedule: { _, type, done in done(type) })
+    check(false, "Expected playback failure")
+} catch AppError.message { }
+print("PASS: decoder failure propagates during playback priming")

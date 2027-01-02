@@ -9,28 +9,29 @@ enum AppError: LocalizedError {
 
 struct AudioNormalizer {
     private static let output = AVAudioFormat(commonFormat: .pcmFormatFloat32,
-                                              sampleRate: 16_000, channels: 1, interleaved: false)!
+                                              sampleRate: 16_000, channels: 1, interleaved: false)
     var array = false
     // Six discrete capture channels must never be treated as a surround mix.
-    private static let spatial = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32, sampleRate: 16_000, interleaved: true,
-        channelLayout: AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 6)!
-    )
+    private static let spatial = AVAudioChannelLayout(
+        layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 6
+    ).map { AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, interleaved: true, channelLayout: $0) }
     private var converter: AVAudioConverter?
 
     mutating func samples(from sample: CMSampleBuffer) throws -> [Float] {
         guard sample.numSamples > 0 else { return [] }
+        guard let destinationFormat = array ? Self.spatial : Self.output else {
+            throw AppError.message("Could not configure the audio format.")
+        }
         guard var description = sample.formatDescription?.audioStreamBasicDescription,
               description.mFormatID == kAudioFormatLinearPCM,
-              let format = AVAudioFormat(streamDescription: &description, channelLayout: array ? Self.spatial.channelLayout : nil),
-              format.sampleRate > 0 else {
+              let format = AVAudioFormat(streamDescription: &description, channelLayout: array ? destinationFormat.channelLayout : nil),
+              format.sampleRate.isFinite, format.sampleRate > 0, format.channelCount > 0 else {
             throw AppError.message("The input did not provide PCM audio.")
         }
         if array && (format.channelCount != 6 || format.sampleRate != 16_000) {
             throw AppError.message("Select the six-channel 16 kHz USB array.")
         }
-        let destinationFormat = array ? Self.spatial : Self.output
-        if converter?.inputFormat != format {
+        if converter?.inputFormat != format || converter?.outputFormat != destinationFormat {
             converter = AVAudioConverter(from: format, to: destinationFormat)
             if array { converter?.channelMap = [0, 1, 2, 3, 4, 5] }
             converter?.primeMethod = .none
@@ -40,12 +41,14 @@ struct AudioNormalizer {
             let frameCount = sample.numSamples
             let bytesPerFrame = Int(description.mBytesPerFrame)
             let expectedBuffers = format.isInterleaved ? 1 : Int(format.channelCount)
-            guard bytesPerFrame > 0, buffers.count == expectedBuffers,
+            guard bytesPerFrame > 0, frameCount <= Int(UInt32.max) / bytesPerFrame,
+                  buffers.count == expectedBuffers,
                   buffers.allSatisfy({ $0.mData != nil && Int($0.mDataByteSize) >= frameCount * bytesPerFrame }) else {
                 throw AppError.message("The input provided an invalid audio buffer.")
             }
-            let capacity = AVAudioFrameCount(ceil(Double(frameCount) * destinationFormat.sampleRate / format.sampleRate)) + 64
-            guard let output = AVAudioPCMBuffer(pcmFormat: destinationFormat, frameCapacity: capacity) else {
+            let estimate = ceil(Double(frameCount) * destinationFormat.sampleRate / format.sampleRate)
+            guard let frames = AVAudioFrameCount(exactly: estimate), frames <= AVAudioFrameCount.max - 64,
+                  let output = AVAudioPCMBuffer(pcmFormat: destinationFormat, frameCapacity: frames + 64) else {
                 throw AppError.message("Could not allocate converted audio.")
             }
 
@@ -60,8 +63,13 @@ struct AudioNormalizer {
                 }
                 input.frameLength = AVAudioFrameCount(frames)
                 let destination = UnsafeMutableAudioBufferListPointer(input.mutableAudioBufferList)
+                guard buffers.count == destination.count else {
+                    status.pointee = .noDataNow
+                    return nil
+                }
                 for index in buffers.indices {
-                    guard let source = buffers[index].mData, let target = destination[index].mData else {
+                    guard let source = buffers[index].mData, let target = destination[index].mData,
+                          Int(destination[index].mDataByteSize) >= frames * bytesPerFrame else {
                         status.pointee = .noDataNow
                         return nil
                     }

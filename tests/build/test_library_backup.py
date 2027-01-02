@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -54,6 +55,8 @@ class Archive(unittest.TestCase):
         (self.campaign / ".foundry.json").write_text("synthetic only")
         (self.campaign / "campaign.sqlite3-wal").write_text("cache")
         (self.package / "waveform.png").write_text("preview")
+        (self.campaign / "CAMPAIGN.sqlite3").write_text("cache")
+        (self.campaign / "waveform.png").write_bytes(b"keep outside sessions")
         first = db.backup(self.root)
         first_id = db.snapshots()[0]["id"]
         (self.root / journal).write_text('{"seq":1}\n{"seq":2}\n')
@@ -69,12 +72,92 @@ class Archive(unittest.TestCase):
             self.assertFalse((target / relative / ".foundry.json").exists())
             self.assertFalse((target / relative / "campaign.sqlite3-wal").exists())
             self.assertFalse((target / journal.parent / "waveform.png").exists())
+            if version == "latest":
+                files, directories = db.verify_restore(self.root, target)
+                self.assertEqual(files, 5)
+                self.assertGreater(directories, 0)
+            else:
+                with self.assertRaisesRegex(ValueError, "changed 1"):
+                    db.verify_restore(self.root, target)
             with self.assertRaises(FileExistsError):
                 db.restore(target, version)
         db.run("check", "--read-data")
         self.assertEqual(db.retention(False), 0)
         with self.assertRaises(ValueError):
             db.restore(self.root / "nested", "latest")
+
+    def test_restore_drill_detects_content_changes_and_hides_private_names(self):
+        db = self.init()
+        note = self.campaign / "Notebook.json"
+        journal = self.package / "feed-journal.jsonl"
+        audio = self.package / "recording.wav"
+        note.write_text(json.dumps({"text": "Private fixture", "link": self.package.name}))
+        journal.write_text('{"seq":1,"text":"Corrected","recording_offset":2.75}\n')
+        audio.write_bytes(b"a" * (2 * 1024 * 1024) + b"b")
+        attachment = self.campaign / "illustration.png"
+        attachment.write_bytes(b"synthetic image")
+        empty = self.campaign / "Empty collection"
+        empty.mkdir()
+        db.backup(self.root)
+        target = self.tmp / "Recovery"
+        db.restore(target, "latest")
+        command = [sys.executable, spec.origin, "--repository", self.repo, "--password-file",
+                   self.key, "verify-restore", self.root, target]
+        good = subprocess.run(command, check=True, text=True, capture_output=True)
+        self.assertIn("SHA-256 for 5 files", good.stdout)
+        (target / note.relative_to(self.root)).write_text("modified")
+        with (target / audio.relative_to(self.root)).open("r+b") as stream:
+            stream.seek(-1, os.SEEK_END)
+            stream.write(b"c")
+        (target / attachment.relative_to(self.root)).unlink()
+        (target / empty.relative_to(self.root)).rmdir()
+        (target / ".foundry.json").write_text("unexpected credential")
+        (target / "Duplicate campaign").mkdir()
+        bad = subprocess.run(command, check=False, text=True, capture_output=True)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("Missing 2, extra 2, changed 2", bad.stderr)
+        for hidden in ["Lantern", self.package.name, "Private fixture", "Notebook", "credential"]:
+            self.assertNotIn(hidden, bad.stdout + bad.stderr)
+        self.assertIn("Private fixture", note.read_text())
+        self.assertEqual(audio.read_bytes()[-1:], b"b")
+
+    def test_restore_drill_rejects_links_and_changing_inputs(self):
+        db = self.init()
+        note = self.campaign / "Notebook.json"
+        note.write_text("synthetic")
+        db.backup(self.root)
+        target = self.tmp / "Recovery"
+        db.restore(target, "latest")
+        with self.assertRaises(ValueError):
+            db.verify_restore(self.root, self.root)
+        with self.assertRaises(ValueError):
+            db.verify_restore(self.root, self.package)
+        if os.name == "posix":
+            alias = self.tmp / "alias"
+            alias.symlink_to(target)
+            with self.assertRaises(ValueError):
+                db.verify_restore(self.root, alias)
+            link = target / "unsafe"
+            link.symlink_to(note)
+            with self.assertRaises(ValueError):
+                db.verify_restore(self.root, target)
+            link.unlink()
+            os.link(note, link)
+            with self.assertRaisesRegex(ValueError, "independent"):
+                db.verify_restore(self.root, target)
+            link.unlink()
+
+        real_digest = backup.digest
+
+        def concurrent_write(path, expected):
+            result = real_digest(path, expected)
+            if path == note:
+                (self.campaign / "arrived-late").write_text("new attachment")
+            return result
+
+        with patch.object(backup, "digest", side_effect=concurrent_write):
+            with self.assertRaisesRegex(ValueError, "Library changed"):
+                db.verify_restore(self.root, target)
 
     def test_retention_is_explicit_and_keeps_the_last_two_revisions(self):
         db = self.init()

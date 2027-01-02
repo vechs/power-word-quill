@@ -544,10 +544,10 @@ cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets
 cargo clippy --locked --workspace --all-targets --all-features --no-deps
 cargo doc --locked --workspace --all-features --no-deps
-cargo test --locked --workspace --target-dir .build/gpui-desktop
+cargo test --locked --workspace --target-dir "$(bash scripts/desktop-target.sh)"
 rustc --edition 2024 --test platform/linux/pipewire/pipewire-frames.rs -o .build/test-frames && .build/test-frames
 # MCP and local inference tests require temporary loopback sockets.
-cargo test --locked -p quill_core --target-dir .build/gpui-desktop --lib assistant:: -- --ignored
+cargo test --locked -p quill_core --target-dir "$(bash scripts/desktop-target.sh)" --lib assistant:: -- --ignored
 ```
 
 **Dependency checks.** Keep `unused_crate_dependencies` enabled for libraries. For [dependency checks](docs/development/testing.md#check-dependency-usage), distinguish package usage from dependencies inherited by individual examples and helper binaries. Scope any justified lint exception to the affected entry point. Check native and WebAssembly targets separately.

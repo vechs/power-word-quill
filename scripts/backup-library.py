@@ -2,6 +2,7 @@
 """Encrypted, incremental offline backups of one PWQ desktop transcript root."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,10 @@ def disjoint(directory, other):
         raise ValueError("Use separate paths for the archive, backups, key and restore.")
 
 
+def identity(meta):
+    return (meta.st_dev, meta.st_ino, meta.st_mode, meta.st_size, meta.st_mtime_ns, meta.st_ctime_ns)
+
+
 def inventory(root):
     """Check metadata twice so an active recording cannot quietly look complete."""
     found = {}
@@ -36,8 +41,7 @@ def inventory(root):
                 todo.append(path)
             elif not stat.S_ISREG(meta.st_mode):
                 raise ValueError("Move links or special files outside the archive first.")
-            found[path.relative_to(root)] = (meta.st_dev, meta.st_ino, meta.st_size,
-                                             meta.st_mtime_ns, meta.st_ctime_ns)
+            found[path.relative_to(root)] = identity(meta)
     catalog = json.loads((root / CATALOG).read_text(encoding="utf-8"))
     if not isinstance(catalog, dict) or not isinstance(catalog.get("campaigns"), list):
         raise ValueError("Choose the desktop transcript root containing the campaign catalogue.")
@@ -46,6 +50,41 @@ def inventory(root):
             raise ValueError("Invalid campaign catalogue.")
         uuid.UUID(row["id"])
     return found
+
+
+def excluded(relative):
+    """Match Restic --iexclude on each component, including excluded directories."""
+    path = Path(str(relative).lower())
+    return any(item.match(pattern) for item in (path, *path.parents) for pattern in EXCLUDE)
+
+
+def digest(path, expected):
+    # Refuse a substituted file before hashing. Bound memory on multi-hour audio.
+    def opener(name, flags):
+        return os.open(name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+
+    result = hashlib.sha256()
+    with open(path, "rb", opener=opener) as stream:
+        opened = os.fstat(stream.fileno())
+        if identity(opened) != expected:
+            raise ValueError("Library changed before verification. Quit PWQ and retry.")
+        remaining = opened.st_size
+        while remaining:
+            chunk = stream.read(min(remaining, 1024 * 1024))
+            if not chunk:
+                raise ValueError("Incomplete file read. Quit PWQ and retry.")
+            result.update(chunk)
+            remaining -= len(chunk)
+        if stream.read(1) or identity(os.fstat(stream.fileno())) != expected:
+            raise ValueError("Library changed during verification. Quit PWQ and retry.")
+    return result.digest()
+
+
+def manifest(root, files, *, original):
+    # Never exclude anything from the restored side. Even an unexpected cache
+    # or Foundry credential makes it unsafe to call this a clean restore.
+    return {path: None if stat.S_ISDIR(meta[2]) else digest(root / path, meta)
+            for path, meta in files.items() if not original or not excluded(path)}
 
 
 class Library:
@@ -122,6 +161,34 @@ class Library:
             raise ValueError("Unexpected Foundry registration. Do not open this restore.")
         return len(files)
 
+    def verify_restore(self, source, restored):
+        """Compare two closed trees without writing a plaintext inventory to disk."""
+        if source.is_symlink() or restored.is_symlink():
+            raise ValueError("Choose the original and restored directories directly.")
+        root, target = source.resolve(strict=True), restored.resolve(strict=True)
+        disjoint(root, target)
+        for folder in (root, target):
+            disjoint(folder, self.repo)
+            disjoint(folder, self.key)
+        before, after = inventory(root), inventory(target)
+        # A hard link to the original would pass a digest check without
+        # providing an independent copy. Restic may preserve links within a tree.
+        original_files = {meta[:2] for meta in before.values() if meta[1]}
+        if any(meta[:2] in original_files for meta in after.values()):
+            raise ValueError("Choose a restore independent of the original library.")
+        expected = manifest(root, before, original=True)
+        actual = manifest(target, after, original=False)
+        if before != inventory(root) or after != inventory(target):
+            raise ValueError("Library changed during verification. Quit PWQ and retry.")
+        missing = len(expected.keys() - actual.keys())
+        extra = len(actual.keys() - expected.keys())
+        changed = sum(expected[p] != actual[p] for p in expected.keys() & actual.keys())
+        if missing or extra or changed:
+            raise ValueError(f"Restore mismatch. Missing {missing}, extra {extra}, changed {changed}. "
+                             "Keep the original and verify the selected snapshot.")
+        files = sum(value is not None for value in expected.values())
+        return files, len(expected) - files
+
     def retention(self, apply):
         if not any(s["tags"] == [READY] for s in self.snapshots()):
             raise ValueError("No completed snapshots.")
@@ -142,6 +209,9 @@ def main():
     restore = commands.add_parser("restore")
     restore.add_argument("into", type=Path)
     restore.add_argument("--snapshot", default="latest")
+    compare = commands.add_parser("verify-restore", help="Compare a closed library and its restored copy.")
+    compare.add_argument("original", type=Path)
+    compare.add_argument("restored", type=Path)
     commands.add_parser("retention").add_argument("--apply", action="store_true")
     args = cli.parse_args()
     db = Library(args.repository, args.password_file)
@@ -156,6 +226,9 @@ def main():
         print("Restic verified the repository and read all data.")
     elif args.action == "restore":
         print(f"Verified restore with {db.restore(args.into, args.snapshot)} files and directories.")
+    elif args.action == "verify-restore":
+        files, directories = db.verify_restore(args.original, args.restored)
+        print(f"Restored contents match. Verified SHA-256 for {files} files and checked {directories} directories.")
     else:
         count = db.retention(args.apply)
         print(f"{'Removed' if args.apply else 'Would remove'} {count} snapshot references.")

@@ -98,4 +98,4 @@ jobs:
           unset PWQ_REQUIRE_WEB
           CALL_NOTES_WHISPER_LIB_DIR="$PWD/.build/whisper-adapter" MACOSX_DEPLOYMENT_TARGET=15.0 \
             cargo build --release --locked --features live-whisper -p power-word-quill \
-              --example pwq_cache_warm --target-dir "$PWD/.build/gpui-desktop"
+              --example pwq_cache_warm --target-dir "$(bash scripts/desktop-target.sh)"

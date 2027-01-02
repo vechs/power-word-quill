@@ -14,6 +14,7 @@ use std::{
 struct Pending {
     source: Source,
     metadata: Metadata,
+    started: f64,
     paused: f64,
     offset: u64,
     length: usize,
@@ -28,16 +29,26 @@ pub(super) struct Backlog {
 
 impl Backlog {
     fn push(&mut self, job: DecodeJob, folder: &Path) -> io::Result<()> {
-        if self.head.is_none() {
+        if self.head.is_none() && self.queue.is_empty() {
             self.head = Some(job);
             return Ok(());
         }
-        if self.file.is_none() {
+        let end = self
+            .queue
+            .back()
+            .map_or(0, |p| p.offset.saturating_add(p.length as u64));
+        if self.file.is_none() && self.queue.is_empty() {
             self.file = Some(tempfile::tempfile_in(folder)?);
         }
-        let file = self.file.as_mut().expect("backlog file");
-        let (source, packet, _, paused) = job;
+        let file = self.spill()?;
+        let (source, packet, started, paused) = job;
         let offset = file.seek(SeekFrom::End(0))?;
+        if offset < end {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "Truncated Whisper backlog",
+            ));
+        }
         let bytes: Vec<_> = packet
             .samples
             .iter()
@@ -47,6 +58,7 @@ impl Backlog {
         self.queue.push_back(Pending {
             source,
             metadata: packet.metadata,
+            started,
             paused,
             offset,
             length: bytes.len(),
@@ -54,9 +66,49 @@ impl Backlog {
         Ok(())
     }
 
+    fn spill(&mut self) -> io::Result<&mut File> {
+        self.file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Missing Whisper backlog file"))
+    }
+
+    fn next_job(&mut self) -> io::Result<Option<DecodeJob>> {
+        if let Some(job) = self.head.take() {
+            return Ok(Some(job));
+        }
+        let Some(pending) = self.queue.front() else {
+            self.file = None;
+            return Ok(None);
+        };
+        // Keep the descriptor at the front on IO failure. Later submissions
+        // must never overtake a phrase that has not yet reached the decoder.
+        let offset = pending.offset;
+        let mut bytes = vec![0; pending.length];
+        let file = self.spill()?;
+        file.seek(SeekFrom::Start(offset))?;
+        file.read_exact(&mut bytes)?;
+        let samples = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect();
+        Ok(self.queue.pop_front().map(|pending| {
+            (
+                pending.source,
+                SpeechPacket {
+                    metadata: pending.metadata,
+                    samples,
+                },
+                pending.started,
+                pending.paused,
+            )
+        }))
+    }
+
     pub(super) fn drain(&mut self, tx: &SyncSender<DecodeJob>, blocking: bool) -> io::Result<()> {
-        while let Some(job) = self.head.take() {
-            let start = job.2;
+        while let Some(job) = self.next_job()? {
             let disconnected = || io::Error::other("Whisper worker stopped unexpectedly");
             if blocking {
                 tx.send(job).map_err(|_| disconnected())?;
@@ -70,30 +122,6 @@ impl Backlog {
                     Err(TrySendError::Disconnected(_)) => return Err(disconnected()),
                 }
             }
-            let Some(pending) = self.queue.pop_front() else {
-                self.file = None;
-                break;
-            };
-            let file = self.file.as_mut().expect("pending samples");
-            file.seek(SeekFrom::Start(pending.offset))?;
-            let mut bytes = vec![0; pending.length];
-            file.read_exact(&mut bytes)?;
-            let samples = bytes
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .copied()
-                .map(f32::from_le_bytes)
-                .collect();
-            self.head = Some((
-                pending.source,
-                SpeechPacket {
-                    metadata: pending.metadata,
-                    samples,
-                },
-                start,
-                pending.paused,
-            ));
         }
         Ok(())
     }
@@ -112,7 +140,7 @@ impl Backlog {
     ) {
         let at = job.1.metadata.time - job.3;
         let source = job.0.name();
-        let stalled = self.head.is_some();
+        let stalled = self.head.is_some() || !self.queue.is_empty();
         let result = self.push(job, folder).and_then(|()| match tx {
             Some(tx) => self.drain(tx, false),
             None => Ok(()),
@@ -141,6 +169,50 @@ impl Backlog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn short_spill_read_keeps_order_and_original_session_clock() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let job = |started| {
+            (
+                Source::Discord,
+                SpeechPacket {
+                    metadata: Metadata {
+                        time: 0.,
+                        voiced_at: 0.,
+                        speaker: "Test".into(),
+                        speaker_counts: Default::default(),
+                    },
+                    samples: vec![0.5],
+                },
+                started,
+                0.,
+            )
+        };
+        let mut pending = Backlog::default();
+        pending.push(job(20.), dir.path())?;
+        pending.push(job(21.), dir.path())?;
+        pending.spill()?.set_len(0)?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(3);
+        assert!(
+            matches!(pending.drain(&tx,true),Err(e) if e.kind() == io::ErrorKind::UnexpectedEof)
+        );
+        assert!(
+            matches!(pending.push(job(22.), dir.path()), Err(e) if e.kind() == io::ErrorKind::UnexpectedEof)
+        );
+        assert_eq!(pending.len(), 1);
+        let file = pending.spill()?;
+        file.rewind()?;
+        file.write_all(&0.5_f32.to_le_bytes())?;
+        pending.push(job(22.), dir.path())?;
+        pending.drain(&tx, true)?;
+        assert_eq!(
+            rx.try_iter().map(|job| job.2).collect::<Vec<_>>(),
+            [20., 21., 22.]
+        );
+        assert!(pending.file.is_none());
+        Ok(())
+    }
+
     #[test]
     fn deferred_waits_for_stop_and_preserves_both_sources_and_pause_clock() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
