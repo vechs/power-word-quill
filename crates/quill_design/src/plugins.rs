@@ -5,7 +5,7 @@ mod schema;
 use crate::{Glyph, usage::AccountUsage};
 mod entry;
 pub use entry::Entry;
-pub use schema::{Binding as Section, Presentation, Slot};
+pub use schema::{Binding as Section, Presentation, Slot, expand_pages};
 use serde_json::{Value, json};
 
 impl Section {
@@ -436,6 +436,12 @@ impl Page {
         format!("plugins/{}/pages/{}", self.plugin, self.id)
     }
 
+    /// Match a capabilities page with its account projection across user edits.
+    /// Saves must still check the original revision.
+    pub fn discovery_key(&self) -> String {
+        format!("{}@0:{}", self.path(), self.version)
+    }
+
     /// Compare the original form against refreshed snapshots. Keep this local
     /// to the draft, separate from the API path and browser history.
     pub fn draft_key(&self) -> String {
@@ -532,6 +538,44 @@ fn pages_at(plugins: &Value, location: &str) -> Vec<Page> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn presets_reuse_components_and_protect_host_bindings() -> Result<(), &'static str> {
+        let mut ui = json!({
+            "components":{
+              "options":{"type":"select","options":["Blue","Red"]},
+              "settings":{"component":"form","location":"account","icon":"book"},
+              "meter":{"component":"usage-meter","source":"campaign.sessions","format":"count"}
+            },
+            "pages":[
+                {"extends":"settings","id":"test","title":"Settings","presentation":"modal","navigation":["account-menu","navbar"],
+                 "controls":[{"extends":"options","key":"ink","label":"Ink"},{"extends":"options","key":"paper","label":"Paper"}]},
+                {"component":"dashboard","location":"campaign","id":"table","title":"Table","sections":[{"extends":"meter","title":"Games"}]}
+            ]
+        });
+        let mut pages = expand_pages(&ui).ok_or("Expansion failed")?;
+        assert!(valid_local_page(&pages[0]));
+        assert!(!valid_local_page(&pages[1]));
+        pages[0]["revision"] = json!(1);
+        let plugins = json!([{"id":"example","name":"Example","version":"1","pages":pages}]);
+        let page = account_pages(&plugins).pop().ok_or("Missing form")?;
+        assert!(page.contributes(Slot::Navbar));
+        assert_eq!(page.presentation, Presentation::Modal);
+        assert_eq!(
+            campaign_pages(&plugins)[0].sections,
+            [Section::SessionCount]
+        );
+        for invalid in [json!(["navbar", "navbar"]), json!(["foreign"]), Value::Null] {
+            let mut bad = plugins.clone();
+            bad[0]["pages"][0]["navigation"] = invalid;
+            assert!(account_pages(&bad).is_empty());
+        }
+        ui["pages"][1]["sections"][0]["source"] = json!("account.campaigns");
+        assert!(expand_pages(&ui).is_none());
+        ui["components"]["options"]["extends"] = json!("options");
+        assert!(expand_pages(&ui).is_none());
+        Ok(())
+    }
+
     #[test]
     fn dashboard_filters_orders_and_revokes() -> Result<(), &'static str> {
         let mut data = json!({"version":1,"deployment":"managed","capabilities":{"billing":true},"tier":"Test"});

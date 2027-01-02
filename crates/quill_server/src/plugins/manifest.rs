@@ -81,10 +81,22 @@ struct Runtime {
     module: Option<PathBuf>,
 }
 #[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "serde_json::Value")]
 struct Ui {
-    #[serde(default)]
     pages: Vec<Page>,
+}
+
+impl TryFrom<serde_json::Value> for Ui {
+    type Error = &'static str;
+    fn try_from(raw: serde_json::Value) -> Result<Self, Self::Error> {
+        let pages = schema::expand_pages(&raw)
+            .ok_or("Invalid component definition")?
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|_| "Invalid plugin page")?;
+        Ok(Self { pages })
+    }
 }
 
 #[derive(Deserialize, Serialize)]

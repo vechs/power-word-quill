@@ -172,3 +172,94 @@ pub fn valid_slots(slots: &[Slot]) -> bool {
             .enumerate()
             .all(|(i, s)| !slots[..i].contains(s))
 }
+
+/// Expand a plugin's private component presets before applying normal host validation.
+/// Presets can initialise any registered page, section or control. Instances can
+/// change presentation and identity, never the preset's data source or action.
+pub fn expand_pages(ui: &serde_json::Value) -> Option<Vec<serde_json::Value>> {
+    use serde_json::Value;
+    let ui = ui.as_object()?;
+    if ui
+        .keys()
+        .any(|key| !matches!(key.as_str(), "pages" | "components"))
+    {
+        return None;
+    }
+    let empty = serde_json::Map::new();
+    let presets = match ui.get("components") {
+        Some(raw) => raw.as_object()?,
+        None => &empty,
+    };
+    if presets.len() > 32
+        || presets.iter().any(|(name, preset)| {
+            !(1..=48).contains(&name.len())
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                || !preset.is_object()
+                || preset.get("extends").is_some()
+                || !matches!(
+                    (preset.get("component"), preset.get("type")),
+                    (Some(Value::String(_)), None) | (None, Some(Value::String(_)))
+                )
+        })
+    {
+        return None;
+    }
+    let pages = match ui.get("pages") {
+        Some(raw) => raw.as_array()?.as_slice(),
+        None => &[],
+    };
+    if pages.len() > 8 {
+        return None;
+    }
+    let mut used = std::collections::BTreeSet::new();
+    let mut budget = 128 * 1024_usize;
+    let mut expand = |item: &mut Value| -> Option<()> {
+        let instance = item.as_object_mut()?;
+        if let Some(name) = instance.remove("extends") {
+            let (name, preset) = presets.get_key_value(name.as_str()?)?;
+            used.insert(name);
+            budget = budget.checked_sub(serde_json::to_vec(preset).ok()?.len())?;
+            if instance.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "id" | "key"
+                        | "title"
+                        | "text"
+                        | "icon"
+                        | "label"
+                        | "tab"
+                        | "presentation"
+                        | "navigation"
+                        | "location"
+                        | "sections"
+                        | "controls"
+                ) || (preset.get(key).is_some()
+                    && matches!(key.as_str(), "location" | "sections" | "controls"))
+            }) {
+                return None;
+            }
+            for (key, value) in preset.as_object()? {
+                instance.entry(key).or_insert_with(|| value.clone());
+            }
+        }
+        Some(())
+    };
+    let mut result = pages.to_vec();
+    for page in &mut result {
+        expand(page)?;
+        for field in ["sections", "controls"] {
+            if let Some(children) = page.get_mut(field) {
+                let children = children.as_array_mut()?;
+                if children.len() > 12 {
+                    return None;
+                }
+                for child in children {
+                    expand(child)?;
+                }
+            }
+        }
+    }
+    (used.len() == presets.len()).then_some(result)
+}

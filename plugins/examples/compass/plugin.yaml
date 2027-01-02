@@ -3,6 +3,9 @@ kind: Plugin
 metadata: {id: compass, name: Table compass, version: 1.0.0, publisher: PWQ examples}
 runtime: {type: declarative}
 ui:
+  components:
+    hint: {component: information, location: account, icon: book}
+    session-count: {component: usage-meter, source: campaign.sessions, format: count}
   pages:
     - id: library
       location: workspace
@@ -19,22 +22,20 @@ ui:
       component: dashboard
       sections:
         - {component: summary-card, source: campaign.overview}
-        - {component: usage-meter, source: campaign.sessions, format: count, title: Available sessions}
+        - {extends: session-count, title: Available sessions}
         - {component: action, action: campaign.sessions, title: Read transcript}
         - {component: action, action: campaign.notebook, title: Open notebook, icon: book}
     - id: field-guide
       title: Field guide
       icon: book
-      location: account
-      component: information
+      extends: hint
       presentation: workspace
       navigation: [navbar]
       text: "Write down the next destination, one unanswered question and the person most likely to know the answer."
     - id: table-tips
       title: Table tips
       icon: spark
-      location: account
-      component: information
+      extends: hint
       presentation: modal
       navigation: [knowledge, account-menu]
       text: "Ask the group which discovery should become a shared journal entry."
