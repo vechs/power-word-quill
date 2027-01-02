@@ -388,7 +388,7 @@ impl Controls {
 }
 
 /// A device-local request. Hosts resolve the selection again before writing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LibraryAction {
     /// Install or update an exact offer.
     Install,
@@ -405,6 +405,7 @@ pub enum LibraryAction {
 }
 
 /// Shared native card with inert content supplied by the device.
+#[derive(Debug)]
 pub struct LibraryCard<'a> {
     /// Index within this rendering.
     pub index: usize,

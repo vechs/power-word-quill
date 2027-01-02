@@ -121,6 +121,7 @@ enum Page {
 
 #[derive(Clone, PartialEq, Eq)]
 enum Menu {
+    DevicePages(quill_design::plugins::Slot),
     KnowledgeStatus,
     KnowledgeGroup,
     KnowledgeOrder,
@@ -175,6 +176,10 @@ enum Menu {
 }
 
 enum Dialog {
+    Plugins {
+        removing: Option<String>,
+        editor: Option<Box<server::DeviceEditor>>,
+    },
     SignIn,
     SignOut(Option<Box<Dialog>>),
     Personal(Box<server::Personal>),
@@ -468,6 +473,7 @@ pub struct Desktop {
     importing_references: bool,
     // Shared by ZIP restore and recording import during campaign writes.
     importing_zip: bool,
+    plugins: server::DevicePlugins,
     workspace: Workspace,
     nav: shell::Navigation,
     campaign_search: Option<library::CampaignSearch>,
@@ -742,6 +748,7 @@ impl Desktop {
             reference_reader: Default::default(),
             importing_references: false,
             importing_zip: false,
+            plugins: server::DevicePlugins::open(),
             workspace: Workspace::Sessions,
             nav: Default::default(),
             campaign_search: None,
@@ -4924,6 +4931,7 @@ impl Desktop {
             _ => 520.,
         };
         let (heading, form, action): (String, _, _) = match dialog {
+            Dialog::Plugins { removing, editor } => self.device_plugin_modal(removing.as_deref(),editor.as_deref(),cx),
             Dialog::Personal(form) => self.personal_form(form, cx),
             Dialog::Developer(form) => self.developer_form(form,cx),
             Dialog::SignIn => (tr("Sign in").into(), self.server_settings(cx), None),
@@ -5522,10 +5530,14 @@ impl Render for Desktop {
         self.sync_wave_words(cx);
         self.request_confidence(cx);
         let searching = self.searching_campaign();
-        let sessions =
-            !searching && self.workspace == Workspace::Sessions && self.review_queue.is_none();
+        let sessions = !searching
+            && self.plugins.workspace.is_none()
+            && self.workspace == Workspace::Sessions
+            && self.review_queue.is_none();
         let content = if searching {
             self.campaign_results(cx)
+        } else if let Some(editor) = &self.plugins.workspace {
+            self.device_plugin_workspace(editor, cx).into_any_element()
         } else {
             match self.workspace {
                 Workspace::Notebook => self.notebook_workspace(cx),

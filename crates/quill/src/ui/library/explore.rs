@@ -322,7 +322,8 @@ impl Desktop {
                                 m.explore.tools = false;
                                 cx.notify();
                             }))
-                    })),
+                    }))
+                    .children(self.device_plugin_links(quill_design::plugins::Slot::Knowledge, cx)),
             )
             .child(div().flex_1())
             .child(

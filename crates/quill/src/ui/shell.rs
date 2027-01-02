@@ -74,6 +74,7 @@ impl Navigation {
 
 impl Desktop {
     pub(super) fn reset_workspace(&mut self, cx: &mut Context<Self>) {
+        self.plugins.workspace = None;
         self.nav = Navigation::default();
         self.campaign_search = None;
         self.workspace = Workspace::Sessions;
@@ -109,6 +110,7 @@ impl Desktop {
         }
         self.nav.pending_link = None;
         self.hide_campaign_search();
+        self.plugins.workspace = None;
         self.workspace = target;
         self.menu = None;
         self.highlight_menu = None;
@@ -132,7 +134,8 @@ impl Desktop {
         // Collapse to recognisable icons before translated tab names crowd
         // the live timer. Keep a named tab and tooltip in both layouts.
         let wizard = self.workspace == Workspace::Wizard || self.wizard_available();
-        let compact = window.viewport_size().width < ui_px(if wizard { 1330. } else { 1160. });
+        let compact = window.viewport_size().width
+            < ui_px(if wizard { 1330. } else { 1160. }) + self.plugin_nav_width();
         let foundry = self.workspace == Workspace::Foundry || self.world_available() || wizard;
         div()
             .flex_1()
@@ -159,7 +162,8 @@ impl Desktop {
                                     Workspace::Wizard => "wizard-tab",
                                 };
                                 let icon = target.icon().path();
-                                let current = self.workspace == target;
+                                let current =
+                                    self.plugins.workspace.is_none() && self.workspace == target;
                                 let name = tr(target.title());
                                 let view = cx.weak_entity();
                                 let tint = if current { ACCENT } else { MUTED };
@@ -206,6 +210,7 @@ impl Desktop {
                             },
                         ),
                     )
+                    .children(self.device_plugin_links(quill_design::plugins::Slot::Navbar, cx))
                     .when(self.active.is_some(), |d| {
                         d.child(self.campaign_search_button(cx))
                     }),

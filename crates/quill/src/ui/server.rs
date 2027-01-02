@@ -19,7 +19,7 @@ mod publications;
 mod recovery;
 mod scope;
 mod session;
-pub(super) use session::{AccountPage, Personal};
+pub(super) use session::{AccountPage, DeviceEditor, DevicePlugins, Personal};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]

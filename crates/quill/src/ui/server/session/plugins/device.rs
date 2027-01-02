@@ -1,0 +1,360 @@
+//! Local packages use the same fields as server pages, with a separate save destination.
+use super::*;
+use quill_design::plugins::{Entry, Presentation, Slot};
+use quill_plugin_library::{CATALOG_URL, Catalog, Library as DeviceLibrary};
+use quill_ui::plugins::{LibraryAction, LibraryCard};
+
+pub(in crate::ui) struct DevicePlugins {
+    library: Option<DeviceLibrary>,
+    pages: Vec<Page>,
+    refreshing: bool,
+    pub(in crate::ui) workspace: Option<Box<Editor>>,
+}
+
+impl DevicePlugins {
+    pub(in crate::ui) fn open() -> Self {
+        let library = Settings::path()
+            .ok()
+            .and_then(|p| DeviceLibrary::open(&p.with_file_name("plugins")).ok());
+        let pages = library
+            .as_ref()
+            .map(DeviceLibrary::pages)
+            .unwrap_or_default();
+        Self {
+            library,
+            pages,
+            refreshing: false,
+            workspace: None,
+        }
+    }
+}
+
+impl Desktop {
+    pub(in crate::ui) fn device_pages(&self, slot: Slot) -> Vec<Page> {
+        self.plugins
+            .pages
+            .iter()
+            .filter(|p| self.demo_host.is_none() && p.contributes(slot))
+            .cloned()
+            .collect()
+    }
+
+    pub(in crate::ui) fn plugin_nav_width(&self) -> gpui::Pixels {
+        if self
+            .plugins
+            .pages
+            .iter()
+            .any(|page| page.contributes(Slot::Navbar))
+        {
+            ui_px(38.)
+        } else {
+            px(0.)
+        }
+    }
+
+    pub(in crate::ui) fn device_plugin_links(
+        &self,
+        slot: Slot,
+        cx: &Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let mut pages = self.device_pages(slot);
+        let page = pages.pop()?;
+        let id = if slot == Slot::Navbar {
+            "device-navbar"
+        } else {
+            "device-knowledge"
+        };
+        if !pages.is_empty() {
+            return Some(self.picker(
+                Menu::DevicePages(slot),
+                tool_button(id, "ellipsis.svg", tr("Plugins")),
+                cx,
+            ));
+        }
+        let active = self
+            .plugins
+            .workspace
+            .as_ref()
+            .is_some_and(|e| e.page == page);
+        Some(
+            tool_button(
+                id,
+                page.icon.path(),
+                format!("{} · {}", page.publisher, page.link_title()),
+            )
+            .when(active, |d| d.border_1().border_color(color(ACCENT)))
+            .on_click(cx.listener(move |v, _, _, cx| v.open_device_plugin(page.clone(), cx))),
+        )
+    }
+
+    pub(in crate::ui) fn device_plugin_library(&mut self, cx: &mut Context<Self>) {
+        if self.demo_host.is_some() || self.wizard_navigation_guarded() {
+            return;
+        }
+        self.dialog = Some(Dialog::Plugins {
+            removing: None,
+            editor: None,
+        });
+        self.menu = None;
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn open_device_plugin(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.demo_host.is_some()
+            || !self.plugins.pages.contains(&page)
+            || self.wizard_navigation_guarded()
+        {
+            return;
+        }
+        self.menu = None;
+        self.hide_campaign_search();
+        let editor = Box::new(Editor::open(page, cx));
+        if editor.page.presentation == Presentation::Workspace {
+            self.dialog = None;
+            self.plugins.workspace = Some(editor);
+        } else {
+            self.dialog = Some(Dialog::Plugins {
+                removing: None,
+                editor: Some(editor),
+            });
+        }
+        cx.notify();
+    }
+
+    fn device_library_action(
+        &mut self,
+        entry: &Entry,
+        action: LibraryAction,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Dialog::Plugins {
+            removing,
+            editor: None,
+        }) = &mut self.dialog
+        else {
+            return;
+        };
+        let Some(lib) = &mut self.plugins.library else {
+            return;
+        };
+        if !lib.entries().contains(entry) {
+            return;
+        }
+        let id = &entry.id;
+        let result = match action {
+            LibraryAction::Open(page) => return self.open_device_plugin(page, cx),
+            LibraryAction::Install => lib.install(id),
+            LibraryAction::Enable(enable) => lib.set_enabled(id, enable),
+            LibraryAction::Confirm => {
+                *removing = Some(id.clone());
+                cx.notify();
+                return;
+            }
+            LibraryAction::Cancel => {
+                *removing = None;
+                cx.notify();
+                return;
+            }
+            LibraryAction::Remove if removing.as_ref() == Some(id) => lib.uninstall(id),
+            LibraryAction::Remove => return,
+        };
+        if result.is_err() {
+            self.error = Some(tr("Could not change this plugin on this device.").into());
+        } else {
+            *removing = None;
+            self.plugins.pages = lib.pages();
+            if self
+                .plugins
+                .workspace
+                .as_ref()
+                .is_some_and(|e| !self.plugins.pages.contains(&e.page))
+            {
+                self.plugins.workspace = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn refresh_device_library(&mut self, cx: &mut Context<Self>) {
+        if self.plugins.refreshing
+            || !matches!(self.dialog, Some(Dialog::Plugins { editor: None, .. }))
+        {
+            return;
+        }
+        self.plugins.refreshing = true;
+        let task = self.runtime.spawn_blocking(|| Catalog::fetch(CATALOG_URL));
+        cx.spawn(async move |this, cx| {
+            let catalog = task.await.ok().and_then(Result::ok);
+            let _ = this.update(cx, |v, cx| {
+                v.plugins.refreshing = false;
+                if let Some(lib) = &mut v.plugins.library
+                    && !catalog.is_some_and(|c| lib.refresh(c).is_ok())
+                {
+                    v.error =
+                        Some(tr("Refresh failed. The saved catalogue is still available.").into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn save_device_plugin(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        let editor = match &self.dialog {
+            Some(Dialog::Plugins { editor, .. }) => editor.as_deref(),
+            None => self.plugins.workspace.as_deref(),
+            _ => None,
+        };
+        let Some(editor) = editor.filter(|e| e.id == id) else {
+            return;
+        };
+        let Some(lib) = &mut self.plugins.library else {
+            return;
+        };
+        if lib.save(&editor.page, &editor.draft(cx)).is_err() {
+            self.error = Some(tr("Could not save plugin settings on this device.").into());
+        } else {
+            self.plugins.pages = lib.pages();
+            if self.dialog.is_some() {
+                self.dialog = None;
+            } else {
+                self.plugins.workspace = None;
+            }
+            self.inform(tr("Saved on this device"), cx);
+        }
+        cx.notify();
+    }
+
+    fn device_plugin_fields(
+        &self,
+        editor: &Editor,
+        cx: &Context<Self>,
+    ) -> (Div, Option<Stateful<Div>>) {
+        let id = editor.id;
+        let mut panel = div().flex().flex_col().gap_3().child(
+            label(format!(
+                "{} · {}",
+                editor.page.publisher,
+                tr("On this device")
+            ))
+            .whitespace_normal(),
+        );
+        if !editor.page.text.is_empty() {
+            panel = panel.child(div().whitespace_normal().child(editor.page.text.clone()));
+        }
+        let save = (editor.page.component == Component::Form).then(|| {
+            button("save-device-plugin", tr("Save"))
+                .on_click(cx.listener(move |v, _, _, cx| v.save_device_plugin(id, cx)))
+        });
+        (editor.fields(panel, cx), save)
+    }
+
+    pub(in crate::ui) fn device_plugin_workspace(
+        &self,
+        editor: &Editor,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let (panel, save) = self.device_plugin_fields(editor, cx);
+        div()
+            .id("device-plugin-workspace")
+            .size_full()
+            .overflow_y_scroll()
+            .p_5()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .mx_auto()
+                    .max_w(ui_px(720.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(glyph(editor.page.icon.path(), 22., ACCENT))
+                            .child(heading(editor.page.title.clone()).flex_1())
+                            .child(
+                                button("device-plugin-back", tr("Back")).on_click(cx.listener(
+                                    |v, _, _, cx| {
+                                        v.plugins.workspace = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(card().p_4().child(panel))
+                    .child(div().flex().justify_end().children(save)),
+            )
+    }
+
+    pub(in crate::ui) fn device_plugin_modal(
+        &self,
+        removing: Option<&str>,
+        editor: Option<&Editor>,
+        cx: &Context<Self>,
+    ) -> (String, Div, Option<Stateful<Div>>) {
+        if let Some(editor) = editor {
+            let (mut panel, save) = self.device_plugin_fields(editor, cx);
+            if editor.page.presentation == Presentation::Inline {
+                panel = panel.child(
+                    button("device-plugin-library", tr("Back to library"))
+                        .on_click(cx.listener(|v, _, _, cx| v.device_plugin_library(cx))),
+                );
+            }
+            return (editor.page.title.clone(), panel, save);
+        }
+        let title = tr("Plugin library").to_owned();
+        let Some(lib) = &self.plugins.library else {
+            return (
+                title,
+                div().child(tr("Cannot open the local plugin library.")),
+                None,
+            );
+        };
+        let panel = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        label(tr(
+                            "Installed plugins and their settings stay on this device.",
+                        ))
+                        .flex_1()
+                        .whitespace_normal(),
+                    )
+                    .when(self.plugins.refreshing, |d| {
+                        d.child(label(tr("Refreshing…")))
+                    })
+                    .when(!self.plugins.refreshing, |d| {
+                        d.child(
+                            refresh_button("refresh-plugin-catalogue")
+                                .on_click(cx.listener(|v, _, _, cx| v.refresh_device_library(cx))),
+                        )
+                    }),
+            )
+            .children(lib.entries().into_iter().enumerate().map(|(index, entry)| {
+                let selected = entry.clone();
+                let submit = cx.listener(move |v, action: &LibraryAction, _, cx| {
+                    v.device_library_action(&selected, action.clone(), cx)
+                });
+                controls().library_card(
+                    LibraryCard {
+                        index,
+                        pages: &lib.pages_for(&entry.id),
+                        confirming: removing == Some(entry.id.as_str()),
+                        entry: &entry,
+                    },
+                    tr,
+                    move |act, w, cx| submit(&act, w, cx),
+                )
+            }));
+        (title, panel, None)
+    }
+}

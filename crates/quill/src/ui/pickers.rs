@@ -1546,6 +1546,14 @@ impl Desktop {
             Menu::KnowledgeGroup => return self.board_choices(),
             Menu::KnowledgeOrder => return self.order_choices(),
             Menu::KnowledgeProvider(source) => return self.transfer_choices(*source),
+            Menu::DevicePages(slot) => {
+                for page in self.device_pages(*slot) {
+                    choices.push(Choice::new(
+                        format!("{} · {}", page.publisher, page.link_title()),
+                        move |v, _, cx| v.open_device_plugin(page, cx),
+                    ));
+                }
+            }
             Menu::Account => {
                 if let Some(host) = self.demo_host.clone() {
                     choices.push(Choice::new(tr("Sign out"), move |_, window, cx| {
@@ -1582,6 +1590,17 @@ impl Desktop {
                     choices.push(Choice::new(tr("Connected Devices"), |v, _, cx| {
                         v.settings_at(SettingsPage::Devices, cx)
                     }));
+                }
+                if self.demo_host.is_none() {
+                    choices.push(Choice::new(tr("Plugin library"), |v, _, cx| {
+                        v.device_plugin_library(cx)
+                    }));
+                    for page in self.device_pages(quill_design::plugins::Slot::AccountMenu) {
+                        choices.push(Choice::new(
+                            page.link_title().to_owned(),
+                            move |v, _, cx| v.open_device_plugin(page, cx),
+                        ));
+                    }
                 }
             }
             Menu::NewNoteAudience => {

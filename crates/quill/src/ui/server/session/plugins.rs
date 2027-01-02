@@ -3,7 +3,9 @@ pub(super) mod scope;
 use super::*;
 use quill_design::plugins::{Component, Kind, Page, account_pages};
 
-pub(super) struct Editor {
+pub(super) mod device;
+
+pub(in crate::ui) struct Editor {
     id: Uuid,
     pub(super) page: Page,
     inputs: Vec<Option<Field>>,
@@ -34,7 +36,6 @@ impl Editor {
         dashboard: Option<&scope::Snapshot>,
         cx: &Context<Desktop>,
     ) -> (String, Div, Option<Stateful<Div>>) {
-        let id = self.id;
         let mut panel = div()
             .flex()
             .flex_col()
@@ -65,11 +66,28 @@ impl Editor {
         {
             panel = panel.child(scope.panel(self, cx));
         }
+        panel = self.fields(panel, cx);
+        (
+            self.page.title.clone(),
+            panel,
+            (self.page.component == Component::Form).then(|| {
+                button("plugin-save", tr("Save"))
+                    .on_click(cx.listener(|v, _, _, cx| v.save_plugin(cx)))
+            }),
+        )
+    }
+
+    fn fields(&self, mut panel: Div, cx: &Context<Desktop>) -> Div {
+        let id = self.id;
         for (i, control) in self.page.controls.iter().enumerate() {
             let change = cx.listener(move |v, value: &String, _, cx| {
-                if let Some(Dialog::Personal(f)) = &mut v.dialog
-                    && !f.saving
-                    && let Some(editor) = &mut f.plugin
+                let active = match &mut v.dialog {
+                    Some(Dialog::Personal(f)) if !f.saving => f.plugin.as_mut(),
+                    Some(Dialog::Plugins { editor, .. }) => editor.as_deref_mut(),
+                    None => v.plugins.workspace.as_deref_mut(),
+                    _ => None,
+                };
+                if let Some(editor) = active
                     && editor.id == id
                     && let Some(slot) = editor.values.get_mut(i)
                 {
@@ -94,14 +112,19 @@ impl Editor {
                 },
             ));
         }
-        (
-            self.page.title.clone(),
-            panel,
-            (self.page.component == Component::Form).then(|| {
-                button("plugin-save", tr("Save"))
-                    .on_click(cx.listener(|v, _, _, cx| v.save_plugin(cx)))
-            }),
-        )
+        panel
+    }
+
+    fn draft(&self, cx: &Context<Desktop>) -> Vec<String> {
+        self.inputs
+            .iter()
+            .zip(&self.values)
+            .map(|(input, value)| {
+                input
+                    .as_ref()
+                    .map_or_else(|| value.clone(), |f| f.read(cx).as_str().to_owned())
+            })
+            .collect()
     }
 }
 
@@ -172,16 +195,7 @@ impl Desktop {
         if form.saving || !Arc::ptr_eq(&form.scope, &self.server.stop) {
             return;
         }
-        let draft = editor
-            .inputs
-            .iter()
-            .zip(&editor.values)
-            .map(|(input, value)| {
-                input
-                    .as_ref()
-                    .map_or_else(|| value.clone(), |f| f.read(cx).as_str().to_owned())
-            })
-            .collect::<Vec<_>>();
+        let draft = editor.draft(cx);
         let Some(payload) = editor.page.submission(&draft) else {
             self.error = Some(tr("Text is too long.").into());
             cx.notify();

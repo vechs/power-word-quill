@@ -2,6 +2,7 @@
 use super::*;
 use library::Audience;
 mod plugins;
+pub(in crate::ui) use plugins::{Editor as DeviceEditor, device::DevicePlugins};
 mod profile;
 mod usage;
 pub(super) use profile::Appearance;
