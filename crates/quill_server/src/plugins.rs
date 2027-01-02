@@ -10,6 +10,7 @@ mod guest;
 mod manifest;
 mod objects;
 mod relay_grants;
+use manifest::Binding;
 
 static PLUGINS: OnceLock<Vec<Plugin>> = OnceLock::new();
 static WORK: Semaphore = Semaphore::const_new(8);
@@ -45,9 +46,6 @@ struct Plugin {
 }
 fn all() -> &'static [Plugin] {
     PLUGINS.get().map_or(&[], Vec::as_slice)
-}
-pub(super) fn billing() -> bool {
-    all().iter().any(|p| p.billing)
 }
 
 pub(super) fn gateway_enabled() -> bool {
@@ -208,19 +206,69 @@ async fn apply(pool: &PgPool, p: &Plugin, id: Uuid) -> ApiResult<()> {
     Ok(())
 }
 
-pub(super) async fn pages(pool: &PgPool, user: Uuid) -> ApiResult<Value> {
-    let mut items = vec![];
+/// The same installed page set drives native discovery and browser capabilities.
+#[derive(Default)]
+pub(super) struct Presentation {
+    items: Vec<Value>,
+    provider: Option<&'static Plugin>,
+}
+
+impl Presentation {
+    pub(super) fn billing(&self) -> bool {
+        self.provider.is_some() || entitlements::legacy_billing()
+    }
+
+    pub(super) fn checkout(&self) -> bool {
+        entitlements::legacy_billing() || self.provider.is_some_and(|p| p.supports(Binding::Offers))
+    }
+
+    pub(super) fn manage(&self) -> bool {
+        entitlements::legacy_billing() || self.provider.is_some_and(|p| p.supports(Binding::Manage))
+    }
+
+    pub(super) fn attach(mut self, response: &mut Value) {
+        // In plugin mode an empty array is authoritative. Older combined
+        // installations need an explicit page when other plugins are installed.
+        if self.items.is_empty() && !entitlements::policy() {
+            return;
+        }
+        if entitlements::legacy_billing() {
+            let mut id = String::from("pwq-legacy-billing");
+            while self.items.iter().any(|item| item["id"] == id) {
+                id.push('-');
+            }
+            self.items.push(json!({
+                "id":id,"name":"PWQ","version":"1.0.0",
+                "pages":[{"id":"plans","title":"Plans & usage","location":"account",
+                    "component":"plan-comparison","icon":"credit-card","revision":0}]
+            }));
+        }
+        response["plugins"] = Value::Array(self.items);
+    }
+}
+
+impl Plugin {
+    fn supports(&self, binding: Binding) -> bool {
+        self.billing && self.pages.iter().any(|page| page.supports(binding))
+    }
+}
+
+pub(super) async fn pages(tx: &mut auth::Tx, user: Uuid) -> ApiResult<Presentation> {
+    let mut presentation = Presentation::default();
     if !all().iter().any(|p| !p.pages.is_empty()) {
-        return Ok(json!([]));
+        return Ok(presentation);
     }
     type Row = (String, String, Option<String>, Option<i64>, Option<Value>);
     let data:Vec<Row>=sqlx::query_as(
         "SELECT i.id,i.version,s.page,s.revision,s.settings FROM pwq_plugins.installed i LEFT JOIN pwq_plugins.preferences s ON
         i.id=s.plugin AND i.version=s.version AND s.account=$1 WHERE i.enabled AND NOT i.paused")
-        .bind(user).fetch_all(pool).await?;
+        .bind(user).fetch_all(&mut **tx).await?;
     for p in all().iter().filter(|p| !p.pages.is_empty()) {
         if !data.iter().any(|r| r.0 == p.id && r.1 == p.version) {
             continue;
+        }
+        if p.billing && p.pages.iter().any(manifest::Page::billing) {
+            presentation.provider = Some(p);
         }
         let mut pages = vec![];
         for page in &p.pages {
@@ -234,9 +282,11 @@ pub(super) async fn pages(pool: &PgPool, user: Uuid) -> ApiResult<Value> {
             }
             pages.push(value);
         }
-        items.push(json!({"id":p.id,"name":p.name,"version":p.version,"pages":pages}));
+        presentation
+            .items
+            .push(json!({"id":p.id,"name":p.name,"version":p.version,"pages":pages}));
     }
-    Ok(json!(items))
+    Ok(presentation)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

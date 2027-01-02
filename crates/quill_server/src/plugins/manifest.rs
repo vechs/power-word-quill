@@ -9,6 +9,7 @@ use std::{
 
 #[path = "../../../quill_design/src/plugins/schema.rs"]
 mod schema;
+pub(super) use schema::Binding;
 use schema::label;
 
 type Check<T> = Result<T, &'static str>;
@@ -163,6 +164,26 @@ impl Page {
                 _ => false,
             }
     }
+    pub(super) fn billing(&self) -> bool {
+        self.location == "account"
+            && matches!(
+                self.component.as_str(),
+                "dashboard" | "plan-comparison" | "subscription-manager"
+            )
+    }
+
+    pub(super) fn supports(&self, binding: Binding) -> bool {
+        self.billing()
+            && match self.component.as_str() {
+                "plan-comparison" => matches!(binding, Binding::Offers | Binding::Manage),
+                "subscription-manager" => binding == Binding::Manage,
+                _ => self
+                    .sections
+                    .iter()
+                    .any(|s| schema::binding(s) == Some(binding)),
+            }
+    }
+
     pub(super) fn accepts(&self, values: &Value) -> bool {
         self.component == "form"
             && values.as_object().is_some_and(|v| {

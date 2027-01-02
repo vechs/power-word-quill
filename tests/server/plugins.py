@@ -72,6 +72,19 @@ permissions: [campaigns.metadata.read, input.transform]
 subscriptions: [campaign.created.v1]
 provides: [transform]
 """)
+    with (plugin/"reading/plugin.yaml").open("a") as reading:
+        reading.write("""
+    - id: campaign
+      title: Session library
+      location: campaign
+      icon: book
+      component: dashboard
+      sections:
+        - {component: summary-card, source: campaign.overview}
+        - {component: usage-meter, source: campaign.sessions, format: count}
+        - {component: action, action: campaign.sessions}
+        - {component: action, action: campaign.notebook}
+""")
     receiver = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
     threading.Thread(target=receiver.serve_forever, daemon=True).start()
     registry = root/"registry.yaml"
@@ -114,8 +127,12 @@ installed:
             assert key not in json.dumps(data)
             assert [p["id"] for p in data["plugins"]] == ["reading"]
             assert api(a, "/account/settings", token)["plugins"] == data["plugins"]
+            dashboard = data["plugins"][0]["pages"][1]
+            assert dashboard["location"] == "campaign" and len(dashboard["sections"]) == 4
+            assert "values" not in dashboard and not data["capabilities"]["billing"]
             settings = dict(version="1.0.0", revision=0, values=dict(summary=True,frequency="Weekly",signature="demo"))
             path = "/plugins/reading/pages/digest"
+            api(a, "/plugins/reading/pages/campaign", token, settings, status=400)
             api(a, path, None, settings, status=401)
             api(a, path, token, {**settings, "values":{"secret":True}}, status=400)
             api(a, path, token, {**settings, "version":"2.0.0"}, status=409)
@@ -151,6 +168,12 @@ installed:
         with server(env) as rolled_back:
             previous = api(rolled_back,"/account/settings",token)["plugins"][0]["pages"][0]
             assert previous["revision"] == 1 and previous["values"] == settings["values"]
+        # Combined installations can carry independent page providers too.
+        sql("CREATE OR REPLACE FUNCTION public.pwq_entitlement_version() RETURNS integer LANGUAGE sql AS 'SELECT 1'")
+        with server(env) as combined:
+            profile = api(combined, "/account/settings", token)
+            assert profile["managed_billing"] and len(profile["plugins"]) == 2
+            assert profile["plugins"][1]["pages"][0]["component"] == "plan-comparison"
     finally:
         receiver.shutdown()
         receiver.server_close()

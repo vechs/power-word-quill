@@ -34,8 +34,8 @@ pub(crate) fn managed() -> bool {
     matches!(PROVIDER.get(), Some(Provider::Managed | Provider::Plugin))
 }
 
-pub(crate) fn billing() -> bool {
-    matches!(PROVIDER.get(), Some(Provider::Managed)) || plugins::billing()
+pub(crate) fn legacy_billing() -> bool {
+    matches!(PROVIDER.get(), Some(Provider::Managed))
 }
 
 pub(crate) fn policy() -> bool {
@@ -252,25 +252,27 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
         plugins::refresh(&state.pool, user.id).await;
         tx = user.begin(&state.pool).await?;
     }
-    let (deployment, account) = if managed() {
+    let (deployment, mut account) = if managed() {
         ("managed", Managed::account(&mut tx, user.id).await?)
     } else {
         ("self_hosted", SelfHosted::account(&mut tx, user.id).await?)
     };
+    let pages = plugins::pages(&mut tx, user.id).await?;
     tx.commit().await?;
+    if !pages.checkout() {
+        account.billing.plans.clear();
+    }
+    account.billing.portal &= pages.manage();
     let mut body = json!(account);
     body["version"] = json!(1);
     body["deployment"] = json!(deployment);
-    body["capabilities"]["billing"] = json!(billing());
+    body["capabilities"]["billing"] = json!(pages.billing());
     if policy() {
         body["capabilities"]["personal_backups"] = json!(plugins::backups_enabled());
         body["capabilities"]["document_mcp"] =
             json!(plugins::gateway_enabled() && body["capabilities"]["hosted_mcp"] == true);
     }
-    let pages = plugins::pages(&state.pool, user.id).await?;
-    if pages.as_array().is_some_and(|p| !p.is_empty()) {
-        body["plugins"] = pages;
-    }
+    pages.attach(&mut body);
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(body)).into_response())
 }
 

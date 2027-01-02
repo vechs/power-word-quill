@@ -69,6 +69,23 @@ metadata: {id: sample, name: Example, version: 1.1.0, publisher: PWQ}
 runtime: {type: service}
 provides: [entitlements, billing]
 permissions: [accounts.identity.read, relays.verify]
+ui:
+  pages:
+    - id: plan
+      component: dashboard
+      location: account
+      title: Plan and usage
+      tab: Plan
+      icon: credit-card
+      sections:
+        - {component: summary-card, source: account.subscription}
+        - {component: usage-meter, source: account.storage, format: bytes}
+        - {component: usage-meter, source: account.campaigns, format: count}
+        - {component: usage-meter, source: account.intelligence, format: bytes}
+        - {component: usage-meter, source: account.budget, format: currency}
+        - {component: comparison-table, source: catalogue.plans}
+        - {component: action, action: billing.compare, icon: credit-card}
+        - {component: action, action: billing.manage, icon: receipt}
 """)
     (root/"out").write_text(outgoing)
     (root/"callback").write_text(callback)
@@ -90,7 +107,14 @@ installed:
       verification_file: {root}/callback
 """)
         with server(env) as base:
-            assert api(base,"/capabilities",token)["tier"]=="Synthetic"
+            data = api(base,"/capabilities",token)
+            profile = api(base,"/account/settings",token)
+            assert data["tier"] == "Synthetic" and data["capabilities"]["billing"]
+            assert data["plugins"] == profile["plugins"] and profile["managed_billing"]
+            dashboard = profile["plugins"][0]["pages"][0]
+            assert dashboard["tab"] == "Plan" and len(dashboard["sections"]) == 8
+            assert account not in json.dumps(dashboard)
+            assert "plugins" not in api(base,"/account/settings",device)
             campaigns="/workspaces/"+wid+"/campaigns"
             api(base,campaigns,token,dict(name="Only campaign"))
             api(base,campaigns,token,dict(name="One too many"),status=409)
@@ -131,10 +155,12 @@ installed:
             assert [r for r in requests if "checkout" in r[0]] == [("/v1/checkout/Annual",account)]
         # Policy providers without payment routes must not advertise checkout.
         manifest = root/"plugin.yaml"
-        manifest.write_text(manifest.read_text().replace("entitlements, billing", "entitlements"))
+        manifest.write_text(manifest.read_text().split("ui:")[0].replace("entitlements, billing", "entitlements"))
         registry.write_text(registry.read_text().replace(", billing: sample", ""))
         with server(env) as base:
-            assert api(base,"/capabilities",token)["capabilities"]["billing"] is False
+            data = api(base,"/capabilities",token)
+            assert not data["capabilities"]["billing"] and data["plugins"] == []
+            assert api(base,"/account/settings",token)["plugins"] == []
             assert "managed_billing" not in api(base,"/account/settings",token)
             pay("checkout/Annual",token,404)
         provider.shutdown()

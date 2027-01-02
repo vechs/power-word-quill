@@ -9,19 +9,16 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
         'display_name',coalesce(s.display_name,''),'default_visibility',coalesce(s.default_visibility,'private'),
         'preferences',coalesce(s.preferences,'{}'::jsonb),'version',coalesce(s.version,0)) FROM users u LEFT JOIN account_settings s ON s.user_id=u.id WHERE u.id=$1")
         .bind(user.id).fetch_one(&mut *tx).await?;
-    // Release the authentication transaction before the registry borrows a connection.
-    tx.commit().await?;
+    // Native device tokens can discover pages without receiving account
+    // allowances or checkout authorisation.
     if user.can_sync_metadata() {
-        let pages = crate::plugins::pages(&state.pool, user.id).await?;
-        if pages.as_array().is_some_and(|pages| !pages.is_empty()) {
-            row["plugins"] = pages;
+        let pages = crate::plugins::pages(&mut tx, user.id).await?;
+        if pages.billing() {
+            row["managed_billing"] = json!(true);
         }
+        pages.attach(&mut row);
     }
-    // Native device tokens can discover the UI but cannot read account
-    // allowances or purchase anything. The browser signs in separately.
-    if crate::entitlements::billing() {
-        row["managed_billing"] = json!(true);
-    }
+    tx.commit().await?;
     Ok(Json(row))
 }
 
