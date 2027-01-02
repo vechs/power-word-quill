@@ -1,5 +1,7 @@
 # Install and pair the connector
 
+If your campaign supplies a managed relay, [start with its preset](#use-a-shared-campaign-relay). To run your own, use the [relay guide](relay.md). Registration still belongs to the current world and account.
+
 Start with the [public relay URL](relay.md) from the host, for example `https://relay.example.org`. The GM also needs that world’s secret. Each player generates their own campaign token.
 
 ## Install the module
@@ -18,13 +20,13 @@ If you installed the old `0.1` release manually, install once using the GitHub U
 
 1. Enable **PW: Quill (Connector)** in the world.
 2. The active GM opens **Configure Settings → PW: Quill (Connector) → Configure relay**, enters the public HTTPS relay URL and GM key and selects **Save and connect**. Leave that Foundry session open. The module automatically updates the relay as players register, leave, join or rotate tokens.
-3. Each non-GM player opens **Campaign Settings → Register FoundryVTT** in Power Word Quill, enters the same public relay URL and copies their generated token. In their Foundry account they use **Configure Settings → PW: Quill (Connector) → Configure relay** to verify the prefilled relay URL and enter the token, then **Save and connect**. No GM approval or separate relay allowlist is needed.
+3. Each non-GM player opens **Campaign settings → Virtual tabletop → Register FoundryVTT** in Power Word Quill, enters the same public relay URL and copies their generated token. In their Foundry account they use **Configure Settings → PW: Quill (Connector) → Configure relay** to verify the prefilled relay URL and enter the token, then **Save and connect**. No GM approval or separate relay allowlist is needed.
 4. Start a Power Word Quill transcript and select **Connect Foundry**. Keep the player's Foundry tab open. New eligible events appear while subscribed. There is no historical replay. One player publisher and one desktop subscription are allowed per registered account.
 5. To revoke registration use **Disconnect and forget** from the player’s module settings. To rotate a player key, generate a replacement in Power Word Quill and register it in Foundry. The relay closes old subscriptions. GM logout or loss of the GM socket clears only that world's registrations from relay memory until its GM reconnects.
 
 ### Use a shared campaign relay
 
-Open the linked campaign while signed in on desktop. Choose **Campaign Settings → Register FoundryVTT**. When a server preset is available, the form fills an empty address and shows the Foundry world. For an existing registration at a different address, **Use campaign relay** generates a new local token. Verify the world and relay with your GM.
+Open the linked campaign while signed in on desktop. Choose **Campaign settings → Virtual tabletop → Register FoundryVTT**. When a server preset is available, the form fills an empty address and shows the Foundry world. For an existing registration at a different address, **Use campaign relay** generates a new local token. Verify the world and relay with your GM.
 
 Players can choose **Copy player setup**, **Use registration**, then save the campaign. In the updated connector paste into **Player token or PWQ setup** and confirm. Only use a setup copied from your own account. It contains your private token. Never share it. PWQ checks the preset again before copying, and the module verifies the world and GM-configured relay before accepting it. On an older connector use **Copy desktop token** and pair manually.
 
@@ -42,7 +44,7 @@ Use **trusted, separate browser profiles**. Browser storage is readable by scrip
 
 Install compatible builds of the desktop app, module and relay with protocol 2 support. Earlier event-only builds cannot serve the library. The relay handles readable world content, including GM-only text when a GM connects. Use a trusted relay and keep the paired browser open.
 
-1. In **Campaign Settings → Register FoundryVTT** or **Edit FoundryVTT**, enter the trusted relay address, use **Copy desktop token** and save the campaign.
+1. In **Campaign settings → Virtual tabletop → Register FoundryVTT** or **Edit FoundryVTT**, enter the trusted relay address, use **Copy desktop token** and save the campaign.
 2. Open the module’s **Configure relay** in the matching Foundry account. Players use the same campaign token as event capture. The active full GM pastes their own desktop token into **GM desktop key**. Keep the world’s relay secret separate and never paste it into PWQ.
 3. Enable **Allow desktop library** and choose **Save and connect**. Open **Foundry → Connect** in PWQ. Check the displayed account before opening any private documents.
 4. To revoke browser access, clear **Allow desktop library** and choose **Save and connect**. Remove the GM desktop key or rotate the player token if it has been exposed.

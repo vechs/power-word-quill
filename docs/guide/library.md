@@ -60,7 +60,7 @@ The lock stays on this computer. It does not restrict access to the files, chang
 
 Open **… → Storage Manager** to see the current campaign’s sessions, largest first. **Total** includes the local package and public feed. **Audio** and **Preview** are portions of that total. Sizes reflect file lengths, so available disk space may differ. The Bin, audio retained for merged sessions and SQLite search index are listed separately. Campaign-wide notes, models and vaults are outside these totals.
 
-[![Storage Manager with an expanded session showing individual tracks, pending work and the ZIP backup control](../images/session-storage.png)](../images/session-storage.png)
+[![Storage Manager listing The Silent Beacon and its storage totals](../images/session-storage.png)](../images/session-storage.png)
 
 Expand a session name to see each audio source, any isolated tracks, spatial audio, recording checkpoints, pending jobs and other files. Short track IDs distinguish isolated inputs with the same speaker name. **Pending work** counts the space used by Deferred packets and Rewhisper drafts, including sessions still waiting for their first line. The size next to each category is the combined size of its files. These details are read-only.
 
@@ -121,7 +121,7 @@ Choose **SRT** or **WebVTT** for a full export. Both formats follow the recordin
 
 To share fewer lines, choose **Export to Subtitle → Player copy…** or **Public copy…**. [Review the dialogue and speaker labels](#review-a-copy-before-sharing) for one recording at a time. You can Shift-click to limit the selection. Keep the bracketed number and recording time at the start of each line, such as `[2 00:00:03.125]`. Edit the words or delete the entire line. Later cues keep their original times. Choose **SRT** or **WebVTT** at the top of any page. If a cue number or time changes, restore its bracketed label or delete the line before continuing. These files include relative timings and the reviewed words. They contain no recording or session identifiers.
 
-[![Public subtitle review with numbered speakers, relative cue times and WebVTT selected](../images/reviewed-subtitles.png)](../images/reviewed-subtitles.png)
+[Public subtitle review with numbered speakers, relative cue times and WebVTT selected (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/reviewed-subtitles.png)
 
 ### Export Audio
 

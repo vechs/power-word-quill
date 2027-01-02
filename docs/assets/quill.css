@@ -28,7 +28,7 @@ body[data-md-color-scheme="default"] {
   letter-spacing: -.02em;
   font-weight: 600;
 }
-.md-typeset a > img[src*="images/"] {
+.md-typeset a img[src*="images/"] {
   display: block;
   margin: 1.2rem auto;
   border-radius: .6rem;
@@ -43,3 +43,7 @@ body[data-md-color-scheme="default"] {
 .md-typeset img { height: auto; }
 .md-typeset table:not([class]) { display: table; width: 100%; }
 .md-typeset h1 { line-height: 1.2; }
+
+.md-typeset picture:has(source[sizes*="320px"]) img {
+  max-width: min(100%, 320px);
+}

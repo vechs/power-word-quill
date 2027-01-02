@@ -4,21 +4,21 @@
 
 [Download the latest release](https://github.com/vechs/power-word-quill/releases/latest) · [Documentation](https://vechs.github.io/power-word-quill/) · [Screenshot tour](docs/gallery.md) · [Build from source](#build)
 
-[![A transcript of The Lantern Coast with separate microphone and Discord volume controls, linked references and annotated highlights](docs/images/transcript.png)](docs/images/transcript.png)
+[![The Silent Beacon transcript with public rolls and four colour-coded highlights in Session tools](docs/images/transcript.png)](docs/images/transcript.png)
 
 ## Campaign Intelligence
 
 > [!WARNING]
 > **Obsidian Export is still in early preview.** We recommend starting with a new, separate Obsidian vault. Back it up regularly or use Git to track changes and restore earlier versions of your notes.
 
-**Who has the tide key?** In this demo, the [Assistant](docs/assistant/overview.md) finds the moment Finch spots the Lantern Guild’s seal on the key. The Coastal Almanac says the guild maintains the lights. Did someone from the guild put out the beacon? That’s still an open question.
+**Who has the tide key?** Ask the [Assistant](docs/assistant/overview.md) for the line where Finch spots the Lantern Guild’s seal. The Coastal Almanac says the guild maintains the lights. Did someone from the guild put out the beacon? That’s still an open question.
 
-[![Original Gold demo showing the Assistant’s answer beside Finch’s line at 19:00:19 and a link to the Lantern Guild](docs/images/assistant.png)](docs/images/assistant.png)
+[![Assistant prompt beside the transcript, before sending a question](docs/images/assistant.png)](docs/images/assistant.png)
 
 - **Keep competing accounts together.** Start a [private note or sourced claim](docs/guide/workspaces.md) from any line. Compare player theories, character statements and confirmed facts in Knowledge, then jump back to the evidence.
 - **Follow a clue across sessions.** Ask for the speaker and timestamp, then replay the line. Choose which sessions and active references the Assistant can consult.
-- **Review suggested edits.** Ask a tool-capable model to [mark clues in blue](docs/images/suggestions.png), add sticky notes or suggest a missing character together with an in-character tag. Accept or reject each suggestion.
-- **Turn a session into journal entries.** In [Curate](docs/guide/knowledge.md#prepare-a-review), choose **Knowledge** for a private journal or **Obsidian Export** for a linked vault. [Check each draft against its sources](docs/images/knowledge.png), edit it and approve it. **Confirm** saves only approved drafts. New Knowledge entries stay unverified until you classify them.
+- **Review suggested edits.** Ask a tool-capable model to [mark clues in blue](docs/guide/knowledge.md#ask-about-a-subject), add sticky notes or suggest a missing character together with an in-character tag. Accept or reject each suggestion.
+- **Turn a session into journal entries.** In [Curate](docs/guide/knowledge.md#prepare-a-review), choose **Knowledge** for a private journal or **Obsidian Export** for a linked vault. [Check each draft against its sources](docs/guide/knowledge.md#decide-what-to-keep), edit it and approve it. **Confirm** saves only approved drafts. New Knowledge entries stay unverified until you classify them.
 
 Choose a [local model](docs/assistant/local.md) or a cloud provider in **Settings → Assistant**. Cloud requests share selected text with your provider. Recordings stay on your computer. You can record, search and review transcripts without an Assistant or vault.
 
@@ -47,24 +47,27 @@ For a one-line aside, **double-click the text or click the pencil**. Change the 
 
 ### Check a questionable line
 
-The [Review Queue](docs/guide/review.md) brings [flagged passages and their audio](docs/images/review.png) together. Sort by confidence, replay a line or click an underlined word to see alternatives from Whisper. Run Rewhisper with nearby context or edit the passage yourself. Suggested changes wait for your approval.
+The [Review Queue](docs/guide/review.md) brings flagged passages and their audio together. Sort by confidence, replay a line or click an underlined word to see alternatives from Whisper. Run Rewhisper with nearby context or edit the passage yourself. Suggested changes wait for your approval.
 
 ### Play around one table
 
-The experimental [in-person editor](docs/guide/table.md) lets you draw the table, place players and use a [heatmap](docs/images/in-person.png) to find a microphone position. The supported setup targets a **reSpeaker XVF3800 with XIAO ESP32-S3** using six-channel 16 kHz USB firmware. Check the channel routing before your game.
+The experimental [in-person editor](docs/guide/table.md) lets you draw the table, place players and use a heatmap to find a microphone position. The supported setup targets a **reSpeaker XVF3800 with XIAO ESP32-S3** using six-channel 16 kHz USB firmware. Check the channel routing before your game.
 
 ## Themes and accessibility
 
-Switch between light and dark, [pick a theme](docs/images/themes.png) or create your own palette. Adjust transcript text size, increase contrast, reduce motion and [customize shortcuts](docs/guide/shortcuts.md). [Colour vision settings](docs/guide/settings.md#language-and-accessibility) add symbols to dialogue tags and matching numbers to highlights. In the Deepwater light theme below, you can find the blue clue again by typing `colour:7`.
-
-[![Deepwater in light mode with distinct tag symbols and number 7 on the selected swatch, highlighted line and sticky note](docs/images/colour-vision.png)](docs/images/colour-vision.png)
+Switch between light and dark, [pick a theme](docs/images/themes.png) or create your own palette. Adjust transcript text size, increase contrast, reduce motion and [customize shortcuts](docs/guide/shortcuts.md). [Colour vision settings](docs/guide/settings.md#language-and-accessibility) add symbols to dialogue tags and matching numbers to highlights.
 
 ## Take your campaign with you
 
+[![The Hollow Beacon in the Knowledge journal with a cover illustration and discussion](docs/images/workspace-knowledge.png)](docs/images/workspace-knowledge.png)
+
 - [Self-host PWQ Server](docs/server/index.md) in early preview. Invite players, share handouts, keep private notes and trace a claim back to the transcript, even while the recording computer is offline.
+- [Compare Android and the phone browser](docs/guide/phone.md) for private entries, shared transcripts and playback.
 - [Pair an Android phone](docs/guide/local-sync.md) to follow a live transcript and read saved sessions offline with the experimental ARM64 reader.
 - [Obsidian](docs/assistant/obsidian.md) keeps generated recaps separate from player notes in a campaign vault.
 - [Foundry VTT 14](docs/foundry/index.md) lets you browse permitted journals, actors, items and scenes, publish GM-approved handouts and follow live rolls through the optional [connector and relay](https://github.com/vechs/power-word-quill-connector).
+- [Build a monster or encounter](docs/foundry/wizard.md) as the campaign owner and save it in the Campaign Library.
+- [Browse local plugins](docs/guide/plugin-library.md) without connecting to a server.
 - [Export and import](docs/guide/library.md) a session ZIP with recordings. [Share a session in the browser](docs/guide/library.md#share-one-session-in-a-browser) on this computer or a trusted local network. [Export a transcript](docs/guide/library.md#export-to-file) as Markdown, plain text, CSV, PDF or searchable offline HTML with optional audio. You can also save subtitles, individual audio clips or entire chapters. Other tools can follow the [live JSONL feed](docs/reference/feed.md).
 
 ## Build

@@ -1,0 +1,47 @@
+# Build an encounter on Beacon Hill
+
+The last ferry has left. Someone is watching the unlit beacon. Prepare a guardian, check the fight and decide whether it belongs in the live world.
+
+These examples use synthetic PF2e records in the macOS capture fixture. The yellow banner identifies the fixture. Use a **linked campaign you own** for real work. The public demo does not publish to Foundry.
+
+## Open the library
+
+Choose [Campaign wizard](index.md#find-the-campaign-wizard) for the linked campaign. Select the PF2e system. Check the campaign name before opening or saving anything. A saved creature can stay in the Campaign Library indefinitely without being exported.
+
+[![The Campaign Library with saved creations and actions to create a monster, item or encounter](../images/wizard.png)](../images/wizard.png)
+
+## Pick a starting point
+
+Use the approved index or search the live catalogue in the hybrid browser. For live content the connected Foundry GM chooses sources in **Configure Compendiums**. [Check source access](index.md#start-from-an-indexed-monster) if a book is missing.
+
+[![Monster search with scope filters and Remaster Only](../images/wizard-bestiary.png)](../images/wizard-bestiary.png)
+
+Try the Windwatch Guardian. Inspect the selected components before choosing **Use as template**. Complete missing descriptions or explicitly exclude the affected actions. Excluding an action can also drop its rules. The original template stays intact.
+
+[![Windwatch Guardian template with a missing description warning and selectable components](../images/wizard-template.png)](../images/wizard-template.png)
+
+## Save a creature
+
+Give the copy its own name. Check the attack bonus, damage and traits, then read actions and triggers. The example below shows a different saved creature, the Tidewatch Sentinel. A hollow diamond means a free action. A curved arrow means a reaction. Review [Rule Elements](index.md#choose-rule-elements) and conditional damage before relying on automation.
+
+[![Tidewatch Sentinel with its primary strike, additional attack and action costs](../images/wizard-monster.png)](../images/wizard-monster.png)
+
+Save to the library. Reopen the saved version before using it in an encounter. Keep the collection and status meaningful for other sessions. To reuse a creature elsewhere, [check the destination and permissions](../server/collaboration.md#prepare-a-campaign-draft) before copying it.
+
+## Check the fight
+
+Create an encounter. Confirm party size and level against the characters attending. Choose creatures from the permitted sources, set counts, then choose **Check balance**. In this example one Lantern Warden and two Tide crabs face four characters.
+
+[![Ambush on Beacon Hill with two rows of creatures and a party of four](../images/wizard-encounter.png)](../images/wizard-encounter.png)
+
+[![The encounter budget and difficulty for the selected party](../images/wizard-balance.png)](../images/wizard-balance.png)
+
+Recheck after changing a count, adjustment or level. Terrain, surprise and exhausted players can change the danger even at the same budget.
+
+## Publish only when ready
+
+1. Save your work. In the hybrid browser confirm the campaign, world and exact saved revision. Keep the active full GM connected in Foundry.
+2. [Review the encounter](index.md#prepare-an-encounter) in Foundry. Check the selected actors, private journal, inactive Scene and unstarted Combat. A supported Monk’s Encounter sheet is optional.
+3. Review token placement separately before staging combatants. Check [PWQ Exports](index.md#find-your-exports) in the relevant directories. If the receipt is uncertain, inspect the world before sending anything again.
+
+The examples stop before publication. No live world is required to follow the design steps with an available index.

@@ -8,7 +8,7 @@ Press **Command+/** on macOS or **Shift+/** on Linux and Windows to open **Keybo
 
 The guide shows your saved bindings, playback intervals and transcript submit key. Try searching for `navigation`. On macOS, **First entry** has **Home** as its primary key and two alternatives. Clearing a primary binding leaves its alternate in place. **Unassigned** marks a slot you can configure. Fixed controls such as Tab have a blank alternate column.
 
-[![Navigation search with Cmd+Up and Cmd+Home stacked in the Alternate Hotkey column for First entry](../images/shortcuts-nav.png)](../images/shortcuts-nav.png)
+[Navigation search with Cmd+Up and Cmd+Home stacked in the Alternate Hotkey column for First entry (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/shortcuts-nav.png)
 
 ## Change a shortcut
 

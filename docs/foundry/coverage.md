@@ -2,6 +2,12 @@
 
 This review compares PWQ `0.6.8` with the integration branches based on PWQ `fef3ee0f` and connector `0.2.9`. It covers the [Foundry v14 public API families](https://foundryvtt.com/api/v14/) and the integration paths PWQ uses. Findings come from code inspection and synthetic tests. A live world with its installed systems and modules still needs acceptance testing.
 
+## Current reading behaviour
+
+For PWQ 0.7.2 and Connector 0.3.3, start with [journal visibility and troubleshooting](index.md#missing-journal-pages). A native text page with only the inactive appendix marker is readable. A specialised sheet still needs its supported type and permissions. The hybrid browser can move through individual permitted pages, including large compendium books. Campaign owners use [Campaign wizard](index.md#find-the-campaign-wizard) for creation. A paired active GM reviews publication in Foundry.
+
+The measurements below describe the original test runs. They are not performance results for these newer builds.
+
 ## What changed since 0.6.8
 
 | Symptom | Finding | Change in this working tree |

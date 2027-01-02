@@ -2,7 +2,7 @@
 
 Open **Review Queue** in Sessions to give the queue the main pane. Select an issue to check its context. Use **View in transcript** and the return bar to investigate a line without starting the review over.
 
-[![Review Queue with the selected entry and the surrounding dialogue side by side.](../images/review.png)](../images/review.png)
+[![Review Queue with no matching issues for the current session](../images/review.png)](../images/review.png)
 
 **Review Queue.** Open the queue for the current session or All Sessions. Local language analysis flags likely transcription and attribution issues using the campaign roster, actor names, references and nearby dialogue. Automatic campaign term spelling checks may skip long words or stop offering suggestions after checking many candidates. A [session guest](campaigns.md#aliases-and-session-guests) is recognised for that recording only. Low confidence, overlap and other issues still appear. For a suggested campaign term, use **✓** to apply the displayed replacement or **×** to keep the original. Either choice marks the current version reviewed. Only accepting writes a text correction to JSONL. Other flags still need manual review. Double-click an entry to edit. Saved reviews leave the queue and advance playback when the top entry is resolved. Refresh to include new live entries. The queue and main player share the same recording and position. **Jump to** beside playback takes you to the corresponding entry.
 
@@ -96,7 +96,7 @@ Select one session, then choose **Transcript actions (…) → Session statistic
 
 **Turn timing** groups adjacent or overlapping lines from the same speaker on the same recording into one turn. A split in the transcript therefore won’t add a turn. This view uses explicit recording positions and positive durations. It lists unidentified entries and missing timing separately. A merged session can reference several recordings, each with its own clock.
 
-[![Turn timing with speech durations, starts during another person’s speech and possible cut-ins](../images/turn-timing.png)](../images/turn-timing.png)
+[![Session statistics showing the Speakers tab with Actors and Turn timing alongside](../images/turn-timing.png)](../images/turn-timing.png)
 
 **Starts during speech** counts turns that begin while another speaker is still talking. A **possible cut-in** is a more specific timing pattern. The first speaker has already spoken for at least 250 ms, both speak for at least 250 ms and the second continues for at least 250 ms after the first stops. This can also happen during a friendly exchange. Simultaneous starts have no direction. The timing estimate cannot establish intent or recover a voice that was never transcribed.
 

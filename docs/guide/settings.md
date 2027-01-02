@@ -55,7 +55,7 @@ The Capture menu shows the active template name. **Reset**, switching campaigns,
 
 **Whisper model** handles initial transcription, including Deferred. **Rewhisper model** handles individual entries, batches and the second pass in Hybrid. It defaults to **Use primary model**. To keep live capture light, try Small for the first pass and a larger model for review.
 
-[![Audio settings with Live, Deferred and Hybrid modes, separate Whisper and Rewhisper model selectors and file pickers](../images/whisper-models.png)](../images/whisper-models.png)
+[Audio settings with Live, Deferred and Hybrid modes, separate Whisper and Rewhisper model selectors and file pickers (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/whisper-models.png)
 
 | Preset | whisper.cpp weights | Download (rounded up) |
 | --- | --- | ---: |
@@ -84,7 +84,7 @@ In **Settings → General → Localization**, choose English, Deutsch, Français
 
 Under **Accessibility → Colour vision**, try **Deuteranopia**, **Tritanopia**, **Protanopia** or **Monochrome**. Choose whichever makes the symbols and colours easiest to distinguish. These presets adapt [classification tabs](editing.md#classify-dialogue) and highlights. Your overall theme stays in place. **Standard** keeps the original palette and compact layout.
 
-[![General settings with Deuteranopia selected, a symbol for each classification and ten numbered highlight swatches](../images/accessibility.png)](../images/accessibility.png)
+[![General settings with colour vision, classification colours, swatches and zoom](../images/accessibility.png)](../images/accessibility.png)
 
 The same symbol appears on the tag and beside its name. The numbered sticky notes match the picker, the transcript and the Highlights panel. Each line shows up to three markers in reading order and a count for any others. Hover over a marker to read its colour name and passage. A plain note icon means the highlight follows the theme. All modes underline highlighted passages.
 
@@ -98,7 +98,7 @@ Enable **Larger classification buttons** to give each of the six transcript tabs
 
 The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [crates/quill/locales](https://github.com/vechs/power-word-quill/tree/main/crates/quill/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked -p power-word-quill i18n` and rebuild to see changes.
 
-[![Deepwater light mode with number 7 on the blue passage, its sticky note and the selected swatch](../images/colour-vision.png)](../images/colour-vision.png)
+[Deepwater light mode with number 7 on the blue passage, its sticky note and the selected swatch (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/colour-vision.png)
 
 ## Appearance and window controls
 

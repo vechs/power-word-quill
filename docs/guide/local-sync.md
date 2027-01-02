@@ -35,7 +35,7 @@ In this synthetic 600-entry session the filters find 50 highlighted lines spoken
 
 | Combine filters | Read the source |
 | --- | --- |
-| [![Review filters for In Character, With highlights and Captain Lark](../images/android-review.png)](../images/android-review.png) | [![The selected passage at 18:00:33 with nearby lines in the transcript](../images/android-review-jump.png)](../images/android-review-jump.png) |
+| [Review filters for In Character, With highlights and Captain Lark (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/android-review.png) | [The selected passage at 18:00:33 with nearby lines in the transcript (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/android-review-jump.png) |
 
 ## Stop sharing or change computers
 

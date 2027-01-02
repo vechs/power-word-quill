@@ -117,6 +117,12 @@ A lock timeout rolls back the entire batch. Schedule one maintenance runner for 
 
 ## Operator dashboard
 
+For a health check, look at the available pools and queue before opening support tools. Compare consecutive readings before intervening. The screenshots use a disposable operator database.
+
+[![Operator view with health checks, server pools, worker queues and support tools](../images/operator.png)](../images/operator.png)
+
+[![Recent health showing writer utilisation, ready pools and waiting jobs](../images/operator-history.png)](../images/operator-history.png)
+
 Open **Plugins** to review the installed versions, runtime, availability and
 pending event counts. This section stays hidden on installations without plugins.
 Observers have read-only access. Operators can confirm **Pause** or **Resume**

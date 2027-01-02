@@ -15,6 +15,8 @@ nav = [
   ] },
   { "User guide" = [
     { "Campaign workspaces" = "guide/workspaces.md" },
+
+    { "Android and mobile browser" = "guide/phone.md" },
     { "Record a session" = "guide/record.md" },
     { "Campaigns and actors" = "guide/campaigns.md" },
     { "In-person tables" = "guide/table.md" },
@@ -38,6 +40,7 @@ nav = [
   ] },
   { "Foundry VTT" = [
     { "Start here" = "foundry/index.md" },
+    { "Campaign wizard walkthrough" = "foundry/wizard.md" },
     { "Install and pair" = "foundry/pairing.md" },
     { "Visibility and filters" = "foundry/events.md" },
     { "Configure the relay" = "foundry/relay.md" },
@@ -55,6 +58,7 @@ nav = [
     { "Deploy and back up" = "server/deploy.md" },
     { "Security and Caddy" = "server/security.md" },
     { "Monitoring and alerts" = "server/monitoring.md" },
+    { "Plan and usage" = "server/plans.md" },
     { "Server plugins" = "server/plugins.md" },
     { "Workspace operations" = "server/operations.md" },
     { "Kubernetes, Quadlet and NixOS" = "server/replicas.md" },
@@ -91,6 +95,7 @@ nav = [
     { "Compiler measurements" = "development/compiler-profiling.md" },
     { "Whisper recording profiles" = "development/runtime-profiling.md" },
     { "CI and releases" = "development/release.md" },
+    { "Submit a plugin" = "development/plugin-library.md" },
     { "Documentation" = "development/docs.md" },
   ] },
 ]

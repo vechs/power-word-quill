@@ -16,7 +16,7 @@ Any future prototype should carry audio over Wi-Fi and reserve Bluetooth Low Ene
 
 ## Plan the layout
 
-[![In-person table. Compare positions for a microphone shared by six people.](../images/in-person.png)](../images/in-person.png)
+[![In-person table editor before adding seats, with the microphone at the centre](../images/in-person.png)](../images/in-person.png)
 
 1. Open **Capture ▾ → In-person table** while screen sharing is off. Use the microphone dropdown at the top to choose the array. A new layout starts with your preferred input. Saving the layout remembers the array for this campaign and leaves **Settings → Audio** unchanged. Choose a shape or click **Draw** and mark the corners in order. The default rectangle represents a 340 × 170 cm tabletop inside a 600 × 300 cm room.
 2. Choose **Edit dimensions** to enter table width and depth, room width and depth, and grid spacing (initially 50 cm). **Settings → General → Localization → Measurement units** defaults to metric. Hover over the label for its in-person use. Imperial accepts inches or feet and inches such as `8' 6"`. **Apply dimensions** rescales the outline and refreshes the heatmap. The room grows to fit a larger table if you leave its size unchanged. Existing seats, the microphone and obstacles keep their distances from each other.

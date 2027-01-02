@@ -11,7 +11,7 @@ Record a game, find a line weeks later and play back the moment someone said it.
 [Install Power Word Quill](install.md){ .md-button .md-button--primary }
 [Tour the app](gallery.md){ .md-button }
 
-[![Transcript and highlights. Replay a line from the ferry crossing and compare it with notes in the sidebar.](images/transcript.png)](images/transcript.png)
+[![The Silent Beacon transcript with public rolls and four colour-coded highlights in Session tools](images/transcript.png)](images/transcript.png)
 
 ## What are you doing today?
 
@@ -20,6 +20,7 @@ Record a game, find a line weeks later and play back the moment someone said it.
 | Move between sessions, notes and sources | [Campaign workspaces](guide/workspaces.md) |
 | Install a tool without a server | [Plugin library](guide/plugin-library.md) |
 | Share a campaign | [Self-host PWQ Server](server/index.md) · [Handouts, player notes and knowledge](server/collaboration.md) |
+| Choose a phone client | [Compare the Android app with a phone browser](guide/phone.md) |
 | Read on Android | [Pair a phone and save sessions offline](guide/local-sync.md) |
 | Record a call | [First recording](guide/record.md) · [Campaign roster](guide/campaigns.md) · [Audio settings](guide/settings.md) |
 | Set up a physical table | [Array requirements, placement and calibration](guide/table.md) |
@@ -29,6 +30,8 @@ Record a game, find a line weeks later and play back the moment someone said it.
 | Share the session | [Transcript, subtitle, audio and ZIP exports](guide/library.md) · [Browser editor preview](development/browser.md) |
 | Connect an assistant | [Sharing scope](assistant/overview.md) · [Local models](assistant/local.md) · [MCP](assistant/mcp.md) |
 | Browse Foundry journals, share handouts and record rolls | [Foundry setup by role](foundry/index.md) |
+| Design an encounter | [Campaign wizard](foundry/wizard.md) · [Prepare a session](guide/knowledge.md#prepare-a-session) |
+| Check account or server health | [Plan and usage](server/plans.md) · [Operator console](server/operations.md) |
 | Build an integration | [JSONL contract](reference/feed.md) · [Storage](reference/storage.md) · [Source build](development/build.md) |
 
 Find a fix in [Troubleshooting](troubleshooting.md) or check the [platform requirements](install.md).

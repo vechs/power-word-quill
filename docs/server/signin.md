@@ -52,6 +52,8 @@ Native sign-in exchanges the password for a revocable device credential. The des
 
 ## Appearance and preferences
 
+If your server offers paid plans, see [Plan and usage](plans.md) for allowances, comparisons and subscription management.
+
 The hybrid browser keeps the active page in the address bar. Refresh or bookmark `/campaigns`, `/sessions`, `/notebook`, `/journal`, `/board`, `/graph`, `/timeline`, `/transfer`, `/settings` or `/preferences`. The demo uses the same navigation under its own path, for example `/demo/graph`. Back and Forward switch views in place.
 
 Links identify a page. They grant no access and contain no campaign or session IDs. In the same tab, PWQ looks up the last workspace and session in the current account's permitted catalogue. Another visitor sees their own available data. Save edits before reloading. Classic mode keeps its original landing page.

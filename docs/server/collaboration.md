@@ -418,7 +418,7 @@ During desktop review, set the audience and select a non-GM member under **Previ
 
 For an existing shared citation, select **Check shared source** to request its timestamp and up to 500 characters from the server. The server checks the saved note and session revisions, the current audience and both accounts’ transcript and copy permissions. Neither your local transcript nor unsaved edits are sent. If the reader is new, the source has changed or verification fails, the preview omits the excerpt. Select the circular arrow to check again. Refreshing the note clears the excerpt.
 
-[![Preview as Finch showing a verified timestamp and quote, the discussion, a reply and a reaction count](../images/server-reader-preview.png)](../images/server-reader-preview.png)
+[Preview as Finch showing a verified timestamp and quote, the discussion, a reply and a reaction count (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/server-reader-preview.png)
 
 The preview shows comment authors, dates, reply numbers and reaction totals. It omits personal indicators such as unread messages, your own mentions and the reactions you chose.
 
@@ -454,11 +454,11 @@ As the author, choose **Review & history**, open a suggestion and compare it wit
 
 If two people suggest edits to the same version, select the two checkboxes in **Review & history** and choose **Compare together**. PWQ can combine a title edit with a body edit, identical changes or changes to separate lines. It treats the span from a person’s first changed line to their last changed line as one edit. If the spans overlap or the titles disagree, review the suggestions separately.
 
-[![Selecting two proposed edits on desktop](../images/peer-selection.png)](../images/peer-selection.png)
+[Selecting two proposed edits on desktop (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/peer-selection.png)
 
 Check the combined wording and choose **Publish together**. Confirm only if you want every change in the preview to reach the current audience. The author’s history credits both contributors. Publishing expires any other pending suggestions. To accept just one field, open an individual suggestion instead.
 
-[![Reviewing the combined edits before publication](../images/peer-comparison.png)](../images/peer-comparison.png)
+[Reviewing the combined edits before publication (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/peer-comparison.png)
 
 ### Review together
 

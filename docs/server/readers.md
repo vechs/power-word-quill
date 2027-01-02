@@ -14,6 +14,8 @@ In the signed-in browser, choose the campaign name to switch campaigns. Select t
 
 The cloud shows the selected campaign's connection. **Sync paused** means you chose to stop transfers. **Offline** means there is no connection. Down and up arrows show requests in progress on desktop and in the browser. Android reports downloads while opening a session. Read the icon's accessible label or hover over it to check the current state. Wait for confirmation before leaving an edit.
 
+[![Workspace selected as the source in Knowledge transfer for the Coast campaign](../images/server-workspace.png)](../images/server-workspace.png)
+
 ### Correct dialogue while disconnected
 
 The campaign cloud button shows active requests by resource and direction. Counts refer to requests, not completed uploads. In an open transcript, choose **Review changes** here to compare a saved offline draft once you have resumed sync.
@@ -160,7 +162,11 @@ The server token, catalogue, opened sessions and local colour choices are encryp
 
 Sign-out clears server downloads. Private entries stay encrypted on the phone, scoped to that server, account, workspace and campaign. Return to the same campaign with the same account to reopen them.
 
+[See the mobile layout](../guide/phone.md#read-in-a-phone-browser) for continuous scrolling, waveform selection and compact Knowledge views.
+
 ## Browser playback
+
+[![Two markers around a short passage in the hybrid desktop browser player](../images/browser-waveform.png)](../images/browser-waveform.png)
 
 The Sessions player distinguishes an available track from loading or sustained buffering. Brief waits while you drag the seek bar leave the slider in place.
 

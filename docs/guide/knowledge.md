@@ -38,7 +38,7 @@ When connected, use **Search** to find a shared Notebook entry by tag. **Graph**
 
 | Explore indirect links | Follow the route to Glass Harbour |
 | --- | --- |
-| [![Routes from A Light at Dusk to Ferry crossing and Glass Harbour via Captain Lark or the storm lantern](../images/android-routes.png)](../images/android-routes.png) | [![Graph centred on Glass Harbour with backlinks to four visible entries](../images/android-route-focus.png)](../images/android-route-focus.png) |
+| [![The Tide Key reaches Glass Harbour through Beacon Hill](../images/android-routes.png)](../images/android-routes.png) | [![Glass Harbour shows the incoming link from Beacon Hill](../images/android-route-focus.png)](../images/android-route-focus.png) |
 
 Offline discussions stay on the phone. Local Sync does not mirror the desktop's private journal. When connected to [PWQ Server](../server/readers.md#android), open **Show server entries** from the private entry and select the published copy to comment, reply or react. If no copy exists, review the audience under **Share** before publishing one. Earlier phone discussions remain private and read-only while connected. Export important private entries before uninstalling or clearing app storage.
 
@@ -66,7 +66,7 @@ To start with evidence, choose **New claim from this line** on a transcript. Ent
 
 In **Journal**, choose a collection or use the status filter beside **Collections**. You can include a local PNG cover and use headings and quotations in the body. Open **Discussion** for [reactions and replies](../server/collaboration.md#discuss-a-material) or **Sources** to check the evidence. Offline discussions stay on this device. When signed in, reactions and replies use the matching server copy. Share the entry before starting a new server discussion.
 
-[![Journal with a lighthouse cover and links to the navigator and the tide key](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
+[![The Hollow Beacon in Journal with its cover, account of the crossing and discussion](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
 
 ### Build a private record on desktop
 
@@ -89,11 +89,13 @@ Save changes to a private entry, then expand **Claim history** in the Journal. *
 
 To cite an earlier version, choose the link icon beside its replacement date. Paste the link into [campaign search](search.md#copy-and-open-a-local-link). PWQ opens that version on a read-only page, separate from the current evidence and discussion. Use the back arrow to return to the current entry. Old snapshots saved without an identifier remain available inline but have no link button.
 
-[![A read-only link to the first of two earlier accounts of the Hollow Beacon](../images/knowledge-revision.png)](../images/knowledge-revision.png)
+[A read-only link to the first of two earlier accounts of the Hollow Beacon (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/knowledge-revision.png)
 
 Choose **Copy as unverified draft** to investigate an earlier account separately. The new draft links to the current entry and keeps the old evidence. Review its status before saving. History begins with the first change made in this version of PWQ. It stays in the local campaign notebook until you remove the entry. It excludes covers, map pins, tags, secret blocks, sharing permissions and discussions.
 
 ### Pin locations on a map
+
+[![Atlas with labelled locations around Glass Harbour and the East pier](../images/atlas.png)](../images/atlas.png)
 
 On desktop, create a private Knowledge entry for the map. Choose a PNG cover up to 2048 × 2048 and 512 KiB. Use **Link sources** to link the locations, people, encounters or private notes you want to place.
 
@@ -163,7 +165,7 @@ On desktop, the grouping menu also opens **Quests** and **Investigations**. A pr
 
 Choose the arrow below a card to stage its next step, review and save. You can also select the progress directly while editing. The **Blocked** lane collects unfinished work with unmet **Depends on** links. A prerequisite quest or investigation must be completed. Other Knowledge prerequisites must be confirmed. A missing record stays unresolved until you repair or remove that link. Under **Prerequisites**, 2/3 means two of three requirements are satisfied. A blocked card names up to three outstanding requirements. Select one to open it in Journal. Select **Prerequisites** for the full chain or **Required by** for the reverse diagram of entries that depend on this one. Both diagrams include dependencies outside your current search.
 
-[![Board with saved views, group controls and columns for confirmed accounts, open questions and theories](../images/knowledge-board.png)](../images/knowledge-board.png)
+[![The Lantern Coast grouped into Confirmed, Open questions and Player theories](../images/knowledge-board.png)](../images/knowledge-board.png)
 
 ### Explore connections
 
@@ -199,7 +201,7 @@ Layouts are private to this campaign, centre, filter, page and scale. Returning 
 
 On desktop, **Save view** keeps the centre, direction, relationship filter, layout, page and scale on this device for the current campaign. In the browser, **Save view** keeps up to 16 diagrams per campaign in this tab through reloads. It stores layout and direction settings with a fingerprint of the centre, leaving titles, search queries and content out of storage. The list uses your current access and the latest entry titles. Signing out clears the tab’s saved diagrams. Demo views expire with the tour. Open **Saved views** to switch between diagrams using the latest entries. Removing a view leaves the entries untouched.
 
-[![Graph centred on the Hollow Beacon with Arrange, Find path and Fit diagram controls](../images/knowledge-graph.png)](../images/knowledge-graph.png)
+[![The Hollow Beacon linked to Mira Vale and the missing ferry with a selection inspector](../images/knowledge-graph.png)](../images/knowledge-graph.png)
 
 ### Put events in order
 
@@ -219,7 +221,7 @@ In the inspector for a private entry, use **New linked event** to start a relate
 
 Open **Timeline** and choose **Oldest first** or **Newest first**. The event date takes precedence, followed by the cited transcript time and then the local creation date. Entries without any of these appear under **Undated**. Select a card to inspect the event and its connections, or double-click to read it.
 
-[![October timeline with linked entry and date range filters and a selected event](../images/knowledge-timeline.png)](../images/knowledge-timeline.png)
+[![October timeline with The keeper’s oath selected and the linked entries beside the calendar](../images/knowledge-timeline.png)](../images/knowledge-timeline.png)
 
 ### Create a fantasy calendar
 
@@ -241,7 +243,7 @@ After you edit a copy, **Campaign override** identifies the local changes. Reope
 
 Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. Use the swap button to reverse a supported route between different providers. **Choose another entry** lets you change the selection. Check the preview and choose **Review copy** before saving a private draft. You can also copy within the journal or within Notebook.
 
-[![Transfer preview of a journal entry before copying its text to Notebook](../images/knowledge-transfer.png)](../images/knowledge-transfer.png)
+[![Transfer from PWQ to Notebook with The Hollow Beacon selected for review](../images/knowledge-transfer.png)](../images/knowledge-transfer.png)
 
 | Starting point | Action |
 | --- | --- |
@@ -321,11 +323,17 @@ Open **Graph** in a fresh demo to see **The Hollow Beacon** surrounded by eight 
 2. Open the [Assistant](../assistant/overview.md) and ask “Who has the tide key? What did they notice on the ferry? Cite the speaker and time.” To compare the answer with the Coastal Almanac, enable **Include active references**. Check [what the provider receives](../assistant/overview.md#provider-and-sharing-scope) before asking.
 3. Ask a tool-capable model to “Mark investigation clues in blue and suggest missing actors.” Check each passage and suggested role before accepting. Find accepted blue highlights later with `colour:7`.
 
-[![The Assistant proposes Captain Lark and an In Character tag for Robin’s line, plus a blue highlight on the seal](../images/suggestions.png)](../images/suggestions.png)
+[The Assistant proposes Captain Lark and an In Character tag for Robin’s line, plus a blue highlight on the seal (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/suggestions.png)
 
 The seal links the key to the Lantern Guild. Nobody saw who put out the light. Keep that question open when reviewing the recap.
 
 ## Prepare a session
+
+[![The midnight crossing with objectives, attendance and an opening scene](../images/preparation.png)](../images/preparation.png)
+
+Use **Prepare** to choose the plan before changing attendance. Check the scheduled day in the calendar, then return to the plan to mark who came.
+
+[![Scheduled Lantern Coast sessions in the calendar](../images/session-calendar.png)](../images/session-calendar.png)
 
 Open **Knowledge → Prepare → Session plan** and choose **Next session**. Save the private Notebook draft when you are ready. Upcoming plans appear first, followed by undated drafts and past games. The counters beside Objectives and Attendance show progress for the open plan. The summary counts all plans that match your search. On desktop, the plan starts with the campaign roster. In the browser, the campaign owner can enter names in the plan. Mark attendance yourself at the table. Ticking a name does not send an invitation.
 
@@ -354,9 +362,17 @@ Choose **Use as template** on your own plan to start another session with the sa
 
 ### Draft a recap
 
+[![A private recap draft with linked evidence and a review action](../images/draft-recap.png)](../images/draft-recap.png)
+
+Open the evidence before sharing. If a note records a theory, keep that uncertainty in the recap. Check the audience separately.
+
+[![Source excerpts for the private recap](../images/session-evidence.png)](../images/session-evidence.png)
+
 Choose **Campaign recap** and select up to twelve Knowledge entries. **Review evidence** shows the selected sources together, including ones outside the current search. Check which passages will appear, which raise open questions and which were omitted, for example as duplicates. Select a title to remove it or toggle **Review evidence** again to add more sources. Use **Create draft** to open an editable private note with short excerpts, their status and links to the sources. The selection applies to the current revisions. Select changed entries again. The recap uses the main text of the selected entries and excludes separate secret blocks. Review names, spoilers and disputed accounts before [sharing the note](../server/collaboration.md). This step needs no model and sends no announcement.
 
 ### Review recordings and illustrations
+
+[![The Hollow Beacon cover in Assets beside a list of other campaign illustrations](../images/session-assets.png)](../images/session-assets.png)
 
 **Assets** gathers visible illustrated entries. Desktop also lists recorded sessions and opens maps with their existing pins. **Reuse cover** copies an illustration into a new private Knowledge draft. Changes to the draft leave the original alone.
 
@@ -381,18 +397,18 @@ Use **Curate** in Session tools or Knowledge to turn a finished session into jou
 
 This sends the visible session transcript, including public game events, together with the campaign name, roster, cast, tags and markers. **Include active references** adds relevant excerpts from active documents. A long session takes several requests and a cloud provider may charge for each one. This review is independent of the Review Queue, the Ask tool limit and the MCP listener. It does not send recordings, player pages or the entire vault.
 
-[![Curate shows the Knowledge destination, nine sections, five approved entries and chapter and scene markers underneath](../images/curate.png)](../images/curate.png)
+[![Curate with the Knowledge destination and chapter controls beside the transcript](../images/curate.png)](../images/curate.png)
 
 ### Decide what to keep
 
-Choose a section to open its proposed entries. **Session** is the [recap](../images/recap.png). **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
+Choose a section to open its proposed entries. **Session** is the recap. **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
 
 - Expand one entry or use the collapse and expand controls for the whole section. Check the proposed text against its source times, speakers and actors. A citation identifies the evidence the model selected. Check whether the speaker was speculating or speaking in character.
 - Double-click a suggestion or use the pencil to edit its prose. Save the edit and approve it again. An edit clears the earlier decision.
 - Select a time and speaker under **Sources** to jump to the original transcript. Finish or cancel any open text edit first. Reopen the same Curate section to continue reviewing. The exported Markdown keeps the full entry IDs.
 - Use the check mark to approve or the cross to reject. Repeat a decision to return the entry to pending. Close the dialog to review another section. All decisions and edits stay in memory.
 
-[![Finch’s character note is approved and Mara’s is pending. Each has a link to the cited time and speaker.](../images/knowledge.png)](../images/knowledge.png)
+[Finch’s character note is approved and Mara’s is pending. Each has a link to the cited time and speaker (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/knowledge.png)
 
 ### Save approved entries
 

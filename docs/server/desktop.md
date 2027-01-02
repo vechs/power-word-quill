@@ -2,6 +2,22 @@
 
 Connect desktop campaigns to different workspaces on one PWQ Server with a single account. Server sync is off by default. It works independently of the [Local Sync](../guide/local-sync.md) switch and phone pairing.
 
+## First sync checklist
+
+1. In the browser choose your workspace, then the destination campaign. Confirm its name and your role. On the desktop select the matching local campaign before signing in.
+2. In **Connected Devices**, select the server. For a private deployment choose **Self-hosted**, give the address a recognisable name and include the installation path, for example `https://table.example.org/game`.
+3. Start with one completed session. Clear **All current and future sessions**, select the session and review the [private data choices](#private-sync-choices). Leave audio off for the first test.
+4. Open **Sessions** in the browser using the same account. Verify the session and a familiar line before widening the selection.
+
+[![A synthetic campaign with Sessions selected and a single session named Beacon](../images/server-campaign.png)](../images/server-campaign.png)
+
+| What happened? | Next step |
+| --- | --- |
+| The cloud shows a paused or offline state | Check the selected campaign and [connection state](readers.md#change-campaigns-and-check-your-connection) before changing your sign-in. |
+| A shared record differs | Open [Review changes](#review-changes) and compare the current local and server fields before choosing a version. Keep a copy of any local text you need. |
+| Several private sections report denied access | Check the account, campaign owner and sharing choices. Use [Check sync and recovery](#check-sync-and-recovery) before relinking. |
+| This computer has no local campaign yet | Use [Recover from server](#recover-from-server). Only uploaded content can return. Keep an independent backup of the original recordings. |
+
 ## Link a campaign
 
 1. Select the campaign on the desktop. Check the workspace membership on the server and agree with participants about what to share.
@@ -10,7 +26,7 @@ Connect desktop campaigns to different workspaces on one PWQ Server with a singl
 4. Check the campaign and workspace names. Turn off **All current and future sessions** to choose individual sessions. An empty selection shares none. Leave **Upload completed recordings** off for transcript-only sharing. To share [selected recordings](#choose-recordings), enable it and choose the sessions and tracks.
 5. Choose **Sync with** beside the workspace name. Check the campaign, destination, audience and audio setting under **Confirm campaign sharing**. Choose **Publish campaign** to start. Sync resumes when the desktop starts.
 
-[![Connected Devices with the server selector, password, browser and QR sign-in controls](../images/server-signin.png)](../images/server-signin.png)
+[![Connected Devices with server selector, password, authenticator, browser and QR options](../images/server-signin.png)](../images/server-signin.png)
 
 Each link checks only its own local campaign archive. A damaged or unavailable archive in another campaign won’t interrupt this link. To link another campaign, switch to it, open **Connected Devices → Share another campaign**, choose **Sync with** beside the intended workspace and confirm its sharing choices. Each campaign can link to one workspace. The list of linked campaigns shows the destination, status and last successful sync. Click a row to manage its choices. Use the refresh icon beside **Workspace** after joining a new workspace. Recovery is available independently for each workspace. Older profiles without an account ID stay limited to their original workspace. Sign out and link again to upgrade them. Browsing an unlinked campaign keeps it private. Selecting a linked campaign displays its own status, sharing choices and review. Sync rotates through linked campaigns. A pause or unresolved review affects only that campaign.
 
@@ -109,6 +125,10 @@ The desktop limits reconstructed highlight quotes to 64 MiB per session. If a re
 
 ## Check sync and recovery
 
+Here the session has been acknowledged, but **Actors** needs review and **Chapters** is still pending. Check each category before you rely on the server copy.
+
+[![Connected Devices showing one acknowledged session and separate member, actor and chapter states](../images/sync-status.png)](../images/sync-status.png)
+
 In **Connected Devices**, choose **Check sync and recovery** for a snapshot. The confirmed fraction counts included sessions matching a saved acknowledgement. Audio counts included sessions selected for at least one source, even when recording files are absent. Linked private documents are counted by kind. Compare these local selections with the separate server recovery inventory before relying on a backup. The first section compares selected local sessions with saved acknowledgements and shows the last acknowledged revision of each enabled private category. A pending write may still need to be sent. Review means PWQ needs a decision before it can proceed. While paused, **Check local changes** reads only this computer.
 
 The local preview separates unchanged linked text, local edits, links needing review and unlinked material. It also counts drafts, images and local files. Counts can overlap. A checkpoint describes the last local comparison and cannot confirm the server still has a copy.
@@ -177,7 +197,7 @@ If PWQ detects that the saved server or campaign sharing settings changed while 
 
 If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. Follow the sign-in prompt or open **Settings → Connected Devices → Sign in**. Use your usual sign-in method on the same server. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.
 
-[![Connected Devices with a saved server address and a Recheck button for keyring access](../images/server-keyring.png)](../images/server-keyring.png)
+[Connected Devices with a saved server address and a Recheck button for keyring access (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/server-keyring.png)
 
 On macOS, PWQ requests a non-interactive Keychain read at startup. It temporarily suppresses prompts in its own process for that lookup, including for older login Keychain items. This leaves your Keychain lock and access permissions unchanged. If the item needs your approval, open **Settings → Connected Devices → Recheck**. Your link stays saved while access is unavailable. If you recognise the signed PWQ app and the server item, macOS can remember your choice with [Always Allow](https://support.apple.com/guide/mac-help/kychn002/mac). Keep access limited to the app. A locked keychain, a changed signing identity or a revoked token can still require attention. An ad hoc build has a different code identity after each rebuild. The first upgrade to a Developer ID release may need approval again. Subsequent releases should keep the same identity. For local builds, [reuse the same signing identity](../development/signing.md).
 

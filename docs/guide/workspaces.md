@@ -10,7 +10,7 @@ Choose a campaign in the top bar. **Sessions** opens first. You can take notes, 
 | **Foundry** | Read documents available to the paired account, follow map pins and revisit public events. This tab appears for a campaign with a registration or recorded events. |
 | **Campaign wizard** | As the owner of a linked campaign, [create and organise monsters, items and encounters](../foundry/index.md#find-the-campaign-wizard). The Campaign Library works without a live Foundry connection. |
 
-[![A private Notebook entry about Glass Harbour with a callout, a hidden secret and backlinks](../images/workspace-notebook.png)](../images/workspace-notebook.png)
+[![Glass Harbour in Notebook with a callout, a concealed secret and backlinks](../images/workspace-notebook.png)](../images/workspace-notebook.png)
 
 Use **Insert table** with a caret for a two-column starter after the current line. To convert a selection from a spreadsheet, paste plain tab-separated rows including column headings, select those complete lines and choose **Insert table**. A malformed selection stays unchanged. Edit cells in Markdown and use **Preview** to check the result.
 
@@ -37,6 +37,10 @@ Open **Campaign transfers** from the account menu in the browser or from the con
 **Review Queue** uses the main pane. Select an issue to see the surrounding dialogue when there is room. Open its transcript to investigate and return to continue [reviewing](review.md). The Assistant is available alongside your work.
 
 ## Choose what to share
+
+Compare the author’s Notebook with the recipient’s view before publishing a handout. Look for material in the ordinary body that gives away the secret even when the block itself is closed.
+
+[![Glass Harbour in the browser demo with a callout and secret block](../images/handout-browser.png)](../images/handout-browser.png)
 
 The owner of a PWQ Server campaign is its GM. To hand over the campaign, offer a [campaign transfer](../server/collaboration.md#leave-a-campaign) to a current member. While the offer is pending, the campaign waits in a private staging workspace. The recipient can accept into a workspace they own or create a new one. After acceptance, you lose access even if you own the original workspace.
 

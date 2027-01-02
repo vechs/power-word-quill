@@ -6,7 +6,7 @@
 
 ## Edit on the waveform
 
-[![Waveform with separate microphone and Discord lanes and timed words](../images/waveform.png)](../images/waveform.png)
+For a recording shared through PWQ Server, see [the browser player and its range controls](../server/readers.md#browser-playback).
 
 Choose a finished recording. The narrow overview spans the whole recording. Hover to open the detail view, then click the pin icon to keep it open. Press **J** to reveal the transcript at the current playback position. On split recordings the microphone is above Discord. Older mixed recordings have one lane.
 

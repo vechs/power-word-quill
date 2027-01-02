@@ -1,8 +1,8 @@
 # Foundry VTT 14
 
-The optional [power-word-quill-connector](https://github.com/vechs/power-word-quill-connector) can add public chat, dice rolls and supported system events to the transcript. Its optional **Foundry** workspace lets you read world documents your paired account can access. The active GM can also send a Notebook page to Foundry for approval. The module runs in Foundry. The relay is a separate service that forwards events and document requests between paired clients. Your group hosts the relay. GitHub hosts the installer.
+The optional [power-word-quill-connector](https://github.com/vechs/power-word-quill-connector) can add public chat, dice rolls and supported system events to the transcript. Its optional **Foundry** workspace lets you read world documents your paired account can access. The active GM can also send a Notebook page to Foundry for approval. The module runs in Foundry. The relay is a separate service that forwards events and document requests between paired clients. Use the relay provided by your campaign or [host a relay](relay.md). GitHub hosts the installer.
 
-[![Public Perception checks show the natural die face, bonus and total between lines of dialogue.](../images/foundry.png)](../images/foundry.png)
+[![Public rolls between lines of dialogue, showing the die, modifier and total](../images/transcript.png)](../images/transcript.png)
 
 ## Choose your role
 
@@ -13,6 +13,8 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 | Player | [Register a campaign token](pairing.md#connect-the-table) in your own browser | Start a transcript, choose **Connect Foundry**, keep your player tab open |
 
 ## Find the Campaign wizard
+
+[Follow a worked example](wizard.md) from selecting a PF2e template to reviewing an encounter in Foundry.
 
 In the hybrid server app, check **Campaign settings → Your role**. A campaign owner can open **Campaign wizard** from campaign navigation or the menu on a narrow screen. Home and Campaign settings also lead here. Reloading `/wizard` opens the library under the configured server path. You can [prepare drafts](../server/collaboration.md#prepare-a-campaign-draft) before connecting a world.
 
@@ -98,11 +100,13 @@ Under **All conditions**, enter comma-separated roll options. Every term must ma
 
 ## Browse the world
 
+[![Harbour records with the contents open at page 30 of the synthetic browser journal](../images/foundry-browser.png)](../images/foundry-browser.png)
+
 [Enable the desktop library](pairing.md#enable-the-desktop-library), select the registered campaign, then open **Foundry → Connect**. Browsing works without recording. The header identifies the paired world, user and role. The GM checkbox in Campaign Settings affects transcript attribution only.
 
 - **Journals** starts with each book collapsed. Use **Expand All** beside Search to browse permitted pages, or expand a single book. Search opens matching groups. Choose **Previous** and **Next** to move between pages in Foundry order. GM secret blocks require a separate **Reveal** and stay out of private copies.
 - **Actors** and **Items** link visible inventory to its owner. A **World item** is independent of the copies under actor inventories. Identically named actors have separate folders. **Carried by** on an inventory item opens the owning actor. Saved links in Knowledge identify the item’s source. Owners and the active GM can see common numeric stats such as level, hit points, armour class, saves and ability scores on live reads when the game system provides them. Other readers see permitted inventory. The connector omits raw system data and private sheets.
-- **Scenes** shows the active GM [a preview](../images/foundry-scene.png) of the [initial level’s background](https://foundryvtt.com/api/v14/classes/foundry.documents.Scene.html#createThumbnail) when Foundry can render it. In multi-level scenes use **Previous** and **Next** to browse up to 64 [available levels](https://foundryvtt.com/api/v14/classes/foundry.documents.Scene.html#availablelevels). Each selection loads one background and its pins without changing the level shown at the table. A restricted initial level opens the first available level instead. Update the relay, connector and desktop together for this control. The map can reveal unexplored areas. **Copy to Notebook** rechecks the selected level and creates a private handout. Check the preview, then use **Share** to send it to selected recipients on PWQ Server. Copies remain independent of Foundry permissions. Players see a schematic of linked, visible map notes. Hover over a pin to see its book and page, then select the pin or the matching title below the map. A [map note](https://foundryvtt.com/api/v14/classes/foundry.documents.NoteDocument.html) attached to the whole book opens its first readable text page in page order. Notes targeting inaccessible pages stay hidden. Players need to be viewing the scene in Foundry to see its visible pins. **Back** and **Escape** return to the previous document. For a GM returning to a multi-level map, PWQ rechecks access and requests the same level again.
+- **Scenes** shows the active GM a preview of the [initial level’s background](https://foundryvtt.com/api/v14/classes/foundry.documents.Scene.html#createThumbnail) when Foundry can render it. In multi-level scenes use **Previous** and **Next** to browse up to 64 [available levels](https://foundryvtt.com/api/v14/classes/foundry.documents.Scene.html#availablelevels). Each selection loads one background and its pins without changing the level shown at the table. A restricted initial level opens the first available level instead. Update the relay, connector and desktop together for this control. The map can reveal unexplored areas. **Copy to Notebook** rechecks the selected level and creates a private handout. Check the preview, then use **Share** to send it to selected recipients on PWQ Server. Copies remain independent of Foundry permissions. Players see a schematic of linked, visible map notes. Hover over a pin to see its book and page, then select the pin or the matching title below the map. A [map note](https://foundryvtt.com/api/v14/classes/foundry.documents.NoteDocument.html) attached to the whole book opens its first readable text page in page order. Notes targeting inaccessible pages stay hidden. Players need to be viewing the scene in Foundry to see its visible pins. **Back** and **Escape** return to the previous document. For a GM returning to a multi-level map, PWQ rechecks access and requests the same level again.
 - **Compendiums** lists visible journal, actor and item packs. Choose a pack to load its index. Search within that pack and select an entry to read it. Choose **Compendiums** above the entries to return to the pack list. Pack entries are read-only. Formatted multi-page books include page navigation. If an entry is unavailable, choose another entry. A permission change can refresh the directory.
 - **Events** shows previous events recorded in this campaign, even while disconnected. Select an event and choose **Open in transcript** to revisit its dialogue and playback position. Use the history icon on a Foundry transcript row to inspect that event.
 
@@ -112,6 +116,11 @@ Search by document or parent name within each tab. A document needs at least obs
 
 ### Missing journal pages
 
+An empty opening page does not mean the book is empty. Expand its title and choose a named page. In a world journal the first page keeps its place even when it is blank. Native text pages work without Monk’s Enhanced Journal.
+
+If ordinary pages disappeared after moving a book between worlds, update the **Foundry module** to 0.3.3 or later and reload the paired tab. That version recognises native text pages carrying only the leftover `appendix: false` marker under Monk’s flags. It also preserves visible paragraphs pasted with supported word-processor formatting. PWQ uses its own fonts and spacing. The fix does not convert enhanced sheets, expose private sections or grant write access.
+
+
 Check **Access** in the desktop library, then **Configure relay → Check journal visibility** in Foundry as the paired user. This counts eligible pages locally without listing hidden titles. A readable book can contain privately owned pages. PWQ checks the parent and each page independently, orders visible pages by v14 category and page order, and puts uncategorised pages last. A book with no supported, permitted pages has no directory row. Check **Compendiums** separately for pack entries. A partial directory or an oversized book can also limit what appears. See [integration coverage and limits](coverage.md).
 
 In the hybrid browser, use **Foundry → Library and live events** and the approved player library. Expand a book in the world directory or select an authorised compendium and its book, open a page and use **Previous page** or **Next page**. The counter includes only readable pages in the current directory. When the relay includes the complete book, page turns are local. Longer books request one page at a time. The browser library does not use the wizard's GM credential.
@@ -119,6 +128,12 @@ In the hybrid browser, use **Foundry → Library and live events** and the appro
 In the browser reader, expand **Table of contents** to filter readable pages by title or page number. Each batch lists up to ten pages in Foundry order. Filtering does not request any pages. For a long compendium journal delivered one page at a time, only the open page has a known title. Choose a number to request that page. A permission change clears the outline with the reader.
 
 In the hybrid browser and Android library, combine search words across visible names, parents, categories and document types. For example, search for `Mira compass` to find a compass carried by Mira. Open **Inventory** on the actor or **Carried by** on an embedded item to follow the link. These controls only appear for entries in the same authorised world directory.
+
+[![Page 30 in a phone browser with page navigation above the watch log](../images/mobile-foundry.png)](../images/mobile-foundry.png)
+
+A compendium page can be read separately. Use the book controls to move to the next permitted page.
+
+[![The second page of a compendium book in the browser library](../images/foundry-pack.png)](../images/foundry-pack.png)
 
 ## Reading without Foundry
 
@@ -144,10 +159,10 @@ Standard Foundry text pages work without additional modules. If your world runs 
 
 - For players, enable player access in Monk’s settings and grant persistent Observer access to the journal and page. Hidden descriptions remain hidden. If the module is disabled, its specialised pages stay out of the library.
 - PWQ shows the title and formatted description of enhanced journals, people, places, points of interest, organisations, quests and events. A quest description can provide a clue without revealing its private objectives or rewards.
-- Enhanced pages are read-only. Secret sections, personal notes, relationships, attributes, images and alternate content stay in Foundry, including for GMs. The connector skips shops, loot, encounters, lists, pictures, slideshows and unknown or conflicting types.
+- Enhanced pages are read-only. Secret sections, personal notes, relationships, attributes, images and alternate content stay in Foundry, including for GMs. Only the active full GM can read an enabled shop or encounter description in a live connection. Stock, adversaries and loot stay in Foundry. These descriptions are excluded from snapshots. The connector skips loot sheets, lists, pictures, slideshows and unknown or conflicting types.
 - Publish handouts as standard pages. Converting a PWQ-managed journal or one of its pages into an enhanced sheet prevents PWQ from updating it.
 
-[![GM view of a multi-page gazetteer with a linked actor and a concealed secret](../images/foundry-journals.png)](../images/foundry-journals.png)
+[![Player view of Beacon Hill, the third of four permitted pages in the Coastal gazetteer](../images/foundry-journals.png)](../images/foundry-journals.png)
 
 ### Reading formatted pages
 
@@ -155,9 +170,9 @@ PWQ uses its own fonts and colours for headings, emphasis, lists, tables, quotes
 
 ## Inspect an item
 
-Select **Foundry → Items** or follow a link from [an actor’s inventory](../images/foundry-actor.png). An identified item can show its public description, type, level, rarity, category, traits, quantity, usage, bulk, weight and price. Available fields depend on the game system. Players cannot read an unidentified item through this view. GM notes and alternate descriptions stay in Foundry.
+Select **Foundry → Items** or follow a link from an actor’s inventory. An identified item can show its public description, type, level, rarity, category, traits, quantity, usage, bulk, weight and price. Available fields depend on the game system. Players cannot read an unidentified item through this view. GM notes and alternate descriptions stay in Foundry.
 
-[![Synthetic item with a description, attributes, numbered instructions and a link back to its quest](../images/foundry-items.png)](../images/foundry-items.png)
+[![Compass 13 in the hybrid library with its rank and the character carrying it](../images/foundry-items.png)](../images/foundry-items.png)
 
 If you see plain journal text or only an item name, update the desktop, module and relay together and reopen the paired tab. The original v0.2.5 module and relay support the initial library format. Very large descriptions can fall back to plain text. A private Notebook copy always uses plain text.
 

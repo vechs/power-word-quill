@@ -1,5 +1,7 @@
 # Android ARM64 prototype
 
+For everyday use, start with [Take a campaign to the table](../guide/phone.md).
+
 The experimental [Local Sync reader](../guide/local-sync.md) starts empty. Pair with a desktop to browse campaigns, follow a live session and save opened transcripts offline. Only one view is visible at a time. The reader uses the network and asks for camera permission when scanning a QR code. It has no audio capture or transcription pipeline. The [release workflow](release.md#android-signing) produces a signed ARM64 APK.
 
 See the [iOS reader and mobile store options](ios.md) for the separate simulator prototype and Google Play considerations.
@@ -22,15 +24,7 @@ Choose **Open Knowledge on this phone** to try a private journal. Use **+ New en
 
 On narrow and landscape screens, scroll down to move the tabs out of the reading area. Scroll back to the top to switch views. The header identifies the visible library as **On this phone**, **Paired desktop** or **PWQ Server**. You can keep the desktop paired while writing in the private phone journal. The menu shows the workspace name. In Knowledge, **Private on this device** identifies local entries even in a server campaign. **Server copy** identifies entries published to that server.
 
-These screenshots show eight fictional entries on an Android 15 ARM64 emulator. Tap any screenshot to see it at full size.
-
-| Journal | Board | Graph |
-| --- | --- | --- |
-| [![Private journal listing a quest, a character, an item and a location](../images/android-journal.png)](../images/android-journal.png) | [![Board grouping entries by status, with Captain Lark and Glass Harbour under Confirmed](../images/android-board.png)](../images/android-board.png) | [![A Light at Dusk points to a captain and a lantern](../images/android-graph.png)](../images/android-graph.png) |
-
-| Timeline | Transfer | Entry and discussion |
-| --- | --- | --- |
-| [![Timeline starting with Glass Harbour and the captain’s return](../images/android-timeline.png)](../images/android-timeline.png) | [![Preview of a quest being copied to Notebook](../images/android-transfer.png)](../images/android-transfer.png) | [![Links to Captain Lark and the storm lantern above a private comment about the harbour log](../images/android-entry.png)](../images/android-entry.png) |
+[Follow the three-entry phone walkthrough](../guide/phone.md#try-a-three-entry-journal) to exercise the private Journal, Board, Graph, Timeline and Transfer with synthetic data on an empty emulator.
 
 Tap the campaign name to browse the active library. **Personal** opens the phone journal. When connected to PWQ Server, **Switch workspace** lists the other workspaces for the signed-in user. Selecting one checks current access and opens its campaigns. Downloads, edits and colour choices stay separate for each workspace. Signing out clears server downloads across all workspaces. Resume paused sync before changing workspaces.
 
@@ -42,11 +36,6 @@ The private discussion shown here stays on the phone. To collaborate, sign in to
 
 Select **Review & history** on a server copy you wrote. Compare the wording and choose the fields to publish. In the example below, the author selected the body and kept the original title. **Apply selected** opens a confirmation before publishing. In the discussion, the recipient chip identifies who will be mentioned in the next comment or reply. Tap **×** to remove that selection.
 
-| Review one suggestion | Follow a discussion |
-| --- | --- |
-| [![Android word comparison with the proposed text selected and the original title retained](../images/android-peer-comparison.png)](../images/android-peer-comparison.png) | [![Android discussion with Finch selected for a mention and a reply button under the question about the east pier](../images/android-discussion.png)](../images/android-discussion.png) |
-
-These two emulator captures use an in-memory example of a server response. They show the [Android review controls](../server/readers.md#suggest-changes-and-review-history-on-android) without a real account or campaign.
 
 ## Foundry on Android
 

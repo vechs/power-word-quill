@@ -96,7 +96,7 @@ Find waits 350 ms after you stop typing. Incomplete filters keep the previous re
 
 ## Check names against lists
 
-[![Typing tag:ic actor: brings up the roster, current actors and individual character names](../images/search.png)](../images/search.png)
+[Typing tag:ic actor: brings up the roster, current actors and individual character names (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/search.png)
 
 Type `actor:` or `speaker:` and keep typing to narrow the suggestions. Click a value or use ↑ and ↓ followed by Enter. Escape dismisses suggestions first. Names with spaces are quoted automatically. Try `tag:`, `colour:` or `is:` to explore other values.
 

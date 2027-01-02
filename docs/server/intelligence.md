@@ -2,6 +2,10 @@
 
 Review a completed server transcript or ask a question about it. You need permission to read, copy and edit the transcript. No recording upload is necessary. A workspace can use its own worker for all of these features.
 
+
+[![Browser review of the session range and classifications before creating a job](../images/session-intelligence.png)](../images/session-intelligence.png)
+
+
 ## Start a review
 
 Open **Transcript → Campaign intelligence** in the browser, [Curate on desktop](desktop.md#review-a-server-session) or [Review session on Android](readers.md#campaign-intelligence-on-android). Opening the history does not start inference.
@@ -37,15 +41,7 @@ Managed reviews reserve UTF-8 bytes of selected dialogue and the trimmed questio
 
 ### Check your plan
 
-On a managed server, open your avatar menu and choose **Plan and usage**, or open **Preferences → Plan** in the hybrid browser. Check storage, owned campaigns and remaining AI allowances. The page updates when the server confirms your subscription change. If you miss a notification, the open page checks again after two seconds, then less often. Choose the circular arrow (**Refresh**) for an immediate check. Self-hosted users do not need a billing account.
-
-On a managed server, desktop **Preferences → Plan and usage** shows your subscription status, storage, owned campaigns and monthly AI allowances. Check the coverage, trial or cancellation date in UTC. An overdue payment can have a separate grace deadline. Open the browser to update your payment method. If available, it also shows storage by category and the next AI reset time in UTC. Use **Refresh** for a new snapshot or **Back** to resume editing Preferences.
-
-Choose **Manage account in browser** on desktop or **Plan and usage** in Android appearance settings to change your subscription. The browser receives no app credentials. Sign in there if needed and check the account shown before changing your plan.
-
-A lower plan shows **Over limit** with the amount above each proposed allowance and **Not included** for services you would lose. The storage and campaign comparison excludes monthly usage. A downgrade leaves content in place but can block further uploads or creation until you meet the new limits.
-
-Use **Compare plans** to jump to available alternatives without starting checkout. The shortcut appears when the server offers at least one other plan. Compare **Monthly** and **Annual** when both options are available. Prices are for the displayed period. A sandbox offer is for testing only. Use **Upgrade** or **Downgrade** and confirm the final price and selection on Stripe. When the server omits pricing, use **View pricing** or open the offer to check the price before purchase. Existing subscribers can change or cancel their plan through **Manage subscription**. If payment is overdue, choose **Update payment method**. Save or cancel any outstanding preference edits before opening Stripe.
+Open [Plan and usage](plans.md) for the current storage and AI allowances, reset time and steps for changing a subscription.
 
 When a provider also meters cost, each managed worker call reserves a maximum cost before receiving a prompt. Reported input and output token counts settle the reservation at the rates in effect when the call started. Retries and synthesis can incur additional costs. A missing usage report can leave a reservation outstanding even if the review failed and its input bytes were released. The displayed amount is budget usage, not a provider invoice.
 

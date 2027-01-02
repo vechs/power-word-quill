@@ -1,6 +1,6 @@
 # Ask about your campaign
 
-[![Assistant. A fictional example answer about the tide key draws on the transcript and a reference.](../images/assistant.png)](../images/assistant.png)
+[![Assistant prompt beside the transcript, before sending a question](../images/assistant.png)](../images/assistant.png)
 
 Local transcription, search and **Review Queue** work without an API key. Use the gear in the left **Assistant** panel or open **Settings → Assistant** to choose a provider and model or type a model ID. The panel shows the current sharing scope. In a question, **Enter** starts a new line. Click **Ask**, press **Command+Enter** on macOS or **Ctrl+Enter** on Linux and Windows to send. You can select answer text and expand the list of tools used. The cloud provider adapters use [OpenAI Responses](https://developers.openai.com/api/docs/guides/text), [Gemini’s OpenAI-compatible endpoint](https://ai.google.dev/gemini-api/docs/openai), [Claude Messages](https://platform.claude.com/docs/en/api/messages/create) or [Grok Chat Completions](https://docs.grok.com/developers/rest-api-reference/inference/chat-completions).
 

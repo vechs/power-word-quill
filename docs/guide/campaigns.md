@@ -22,13 +22,19 @@ The optional **Level** field beside **Default Actor** accepts a whole number fro
 
 With a member list, automatic detection only assigns names from that list. Add one-time guests before the call as described below. Sharing a covered window can still provide frames with clipped labels or badges next to a speaking ring. If the name cannot be matched, the entry uses **Discord speaker** or is skipped under **Skip unidentified Discord audio**. Without a roster, macOS can use the name read from the screen directly.
 
-[![Campaign settings. Robin is marked as GM. Five other speakers have default characters.](../images/campaign.png)](../images/campaign.png)
+[![Characters in Campaign settings with GM, Speaker, Default Actor, Level and identity controls](../images/campaign.png)](../images/campaign.png)
+
+Open **Transcription** to review campaign-specific corrections. Expand **Learned spellings** to see the evidence for each suggestion.
+
+[![The Transcription tab with the vault setting and expanded list of learned spellings](../images/campaign-spellings.png)](../images/campaign-spellings.png)
 
 ## Aliases and session guests
 
 In **Edit campaign**, choose the user-tag icon between a speaker’s **Level** field and the remove button. Use **+** to add up to 16 aliases and Discord IDs combined for that speaker. Enter each name or ID in its own field. An exact alias beside a speaking ring resolves to the campaign speaker.
 
 A fingerprint marks a Discord account ID when you enter 17–19 digits. Click the fingerprint to treat a numeric display name as an alias instead. The text icon restores ID detection for that number. Choose **Done** to return to the campaign draft, then **Save campaign**. Remove an entry with the minus button. You can also save a verified ID during [Craig import](library.md#import-a-craig-recording).
+
+[![Discord aliases and IDs with separate icons for display names and numeric IDs](../images/campaign-aliases.png)](../images/campaign-aliases.png)
 
 Aliases and IDs stay on this device by default. Campaign owners can separately [review and sync speaker identities](../server/desktop.md#private-sync-choices). The screen reader sees only names and cannot verify an account. Renaming a roster speaker carries these bindings along and keeps [updates to history optional](editing.md).
 
@@ -40,7 +46,7 @@ For an [imported recording](library.md#import-an-existing-recording), assign the
 
 During recording, **GM Actor** appears beside **Review Queue** if the campaign has a designated GM. Pick a character before the GM starts speaking. For example, select **Captain Lark** for the harbour scene, then choose **GM** when the narrator returns.
 
-[![GM Actor beside Review with Captain Lark selected during live capture](../images/gm-actor.png)](../images/gm-actor.png)
+[GM Actor beside Review with Captain Lark selected during live capture (archived 0.6.6 view)](https://github.com/vechs/power-word-quill/blob/a55b253b249b16adca64dc5d656671114303d1af/docs/images/gm-actor.png)
 
 - **GM** stays at the top. The rest of the menu lists the live session’s **Current Actors** alphabetically, even if you’re reading an older session. Type to filter, then press Enter to select.
 - The selection applies to new speech attributed to the designated GM. Other speakers keep their own defaults. If you are the GM and your local microphone is labelled **You**, designate **You** as GM in the campaign. Power Word Quill cannot infer your Discord name from the microphone alone.
@@ -61,7 +67,7 @@ Click **Current Actors**, any group name, or **Ungrouped** to collapse or expand
 
 Transcript actor dropdowns combine the campaign’s **Default Actors** with **Current Actors** for that entry’s session, even in **All sessions**, the Review Queue and Rewhisper. Each name appears once. Multi-Select offers the defaults plus actors shared by every selected session. To add another choice, import the actor into the session from **All Actors**. You can [search these lists separately](search.md#check-names-against-lists). **No actor** clears an assignment. An earlier assignment stays visible if the actor has since left the cast.
 
-[![Actors. Search or rename characters in the current cast and manage groups in the campaign catalogue.](../images/actors.png)](../images/actors.png)
+[![Actors beside the selected session and the current cast](../images/actors.png)](../images/actors.png)
 
 [Correct an assignment](editing.md) · [Link a vault](../assistant/obsidian.md) · [Register Foundry](../foundry/pairing.md)
 
