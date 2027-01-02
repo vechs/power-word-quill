@@ -8,10 +8,12 @@ pub(super) fn origin() -> Option<String> {
 }
 
 pub(super) async fn limits(tx: &mut auth::Tx, w: Uuid, c: Uuid) -> ApiResult<(usize, usize)> {
-    let (monster,item):(i64,i64)=sqlx::query_as("SELECT public.pwq_wizard_upload_bytes(payer,'monster'), public.pwq_wizard_upload_bytes(payer,'item')
+    let (monster,item):(i64,i64)=sqlx::query_as("SELECT
+        CASE WHEN $3 THEN public.pwq_policy_upload(payer,'monster') ELSE public.pwq_wizard_upload_bytes(payer,'monster') END,
+        CASE WHEN $3 THEN public.pwq_policy_upload(payer,'item') ELSE public.pwq_wizard_upload_bytes(payer,'item') END
         FROM (SELECT coalesce((SELECT user_id FROM campaign_owners WHERE workspace_id=$1 AND campaign_id=$2),
            (SELECT user_id FROM memberships WHERE workspace_id=$1 AND role='owner')) AS payer) AS account")
-        .bind(w).bind(c).fetch_one(&mut **tx).await?;
+        .bind(w).bind(c).bind(crate::entitlements::policy()).fetch_one(&mut **tx).await?;
     Ok((
         monster.clamp(0, 52_428_800) as usize,
         item.clamp(0, 2_097_152) as usize,

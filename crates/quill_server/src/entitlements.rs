@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 enum Provider {
     SelfHosted,
     Managed,
+    Plugin,
 }
 static PROVIDER: OnceLock<Provider> = OnceLock::new();
 
@@ -15,9 +16,13 @@ pub(super) async fn configure(pool: &PgPool) -> Result<(), Box<dyn std::error::E
     let version: i32 = sqlx::query_scalar("SELECT public.pwq_entitlement_version()")
         .fetch_one(pool)
         .await?;
-    let provider = match version {
-        0 => Provider::SelfHosted,
-        1 => Provider::Managed,
+    let enabled: bool = sqlx::query_scalar("SELECT public.pwq_policy_enabled()")
+        .fetch_one(pool)
+        .await?;
+    let provider = match (version, enabled) {
+        (0, false) => Provider::SelfHosted,
+        (1, false) => Provider::Managed,
+        (0, true) => Provider::Plugin,
         _ => return Err("Entitlement contract is unavailable or incompatible".into()),
     };
     PROVIDER
@@ -26,7 +31,19 @@ pub(super) async fn configure(pool: &PgPool) -> Result<(), Box<dyn std::error::E
     Ok(())
 }
 pub(crate) fn managed() -> bool {
-    matches!(PROVIDER.get(), Some(Provider::Managed))
+    matches!(PROVIDER.get(), Some(Provider::Managed | Provider::Plugin))
+}
+
+pub(crate) fn policy() -> bool {
+    matches!(PROVIDER.get(), Some(Provider::Plugin))
+}
+
+// Validate optional presentation fields before caching a policy. SQL validates
+// the authoritative limits and versions, independently of this display model.
+pub(super) fn valid_policy(snapshot: &Value) -> bool {
+    snapshot
+        .get("billing")
+        .is_none_or(|v| serde_json::from_value::<Billing>(v.clone()).is_ok())
 }
 
 // Never forward a raw database row, payment customer ID or provider price ID.
@@ -159,10 +176,14 @@ impl EntitlementProvider for SelfHosted {
 impl EntitlementProvider for Managed {
     async fn account(tx: &mut auth::Tx, id: Uuid) -> ApiResult<Account> {
         let sqlx::types::Json(mut account): sqlx::types::Json<Account> =
-            sqlx::query_scalar("SELECT public.pwq_entitlements($1)")
-                .bind(id)
-                .fetch_one(&mut **tx)
-                .await?;
+            sqlx::query_scalar(if policy() {
+                "SELECT public.pwq_policy_summary($1)"
+            } else {
+                "SELECT public.pwq_entitlements($1)"
+            })
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
         account.capabilities.managed_foundry_relay &= relay::managed_configured();
         Ok(account)
     }
@@ -171,6 +192,12 @@ impl EntitlementProvider for Managed {
 pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult<Response> {
     user.account()?;
     let mut tx = user.begin(&state.pool).await?;
+    if policy() {
+        // The service may be slow. Do not hold credential locks across I/O.
+        tx.commit().await?;
+        plugins::refresh(&state.pool, user.id).await;
+        tx = user.begin(&state.pool).await?;
+    }
     let (deployment, account) = if managed() {
         ("managed", Managed::account(&mut tx, user.id).await?)
     } else {
@@ -181,6 +208,10 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
     body["version"] = json!(1);
     body["deployment"] = json!(deployment);
     body["capabilities"]["billing"] = json!(managed());
+    let pages = plugins::pages(&state.pool, user.id).await?;
+    if pages.as_array().is_some_and(|p| !p.is_empty()) {
+        body["plugins"] = pages;
+    }
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(body)).into_response())
 }
 
@@ -203,6 +234,10 @@ mod tests {
         assert_eq!(public["plans"][0]["amount_minor"], 9990);
         assert_eq!(public["plans"][0]["plan_tier"], "Voyager");
         assert!(!public.to_string().contains("private"));
+        assert!(valid_policy(&json!({"billing":raw})));
+        assert!(!valid_policy(
+            &json!({"billing":{"portal":true,"plans":[null]}})
+        ));
         raw["plans"][0]["amount_minor"] = Value::Null;
         let legacy = json!(serde_json::from_value::<Billing>(raw).expect("legacy billing"));
         assert!(legacy["plans"][0].get("amount_minor").is_none());

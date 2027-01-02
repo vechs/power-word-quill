@@ -59,9 +59,13 @@ fn too_large() -> ApiError {
 }
 async fn models(tx: &mut Tx) -> ApiResult<Vec<String>> {
     if crate::entitlements::managed() {
-        return Ok(sqlx::query_scalar("SELECT public.pwq_model_aliases()")
-            .fetch_one(&mut **tx)
-            .await?);
+        return Ok(sqlx::query_scalar(if crate::entitlements::policy() {
+            "SELECT public.pwq_policy_aliases()"
+        } else {
+            "SELECT public.pwq_model_aliases()"
+        })
+        .fetch_one(&mut **tx)
+        .await?);
     }
     Ok(configured_models())
 }

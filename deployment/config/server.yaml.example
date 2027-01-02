@@ -103,3 +103,5 @@ observability:
     key_sha256_file: null  # PWQ_OPERATOR_KEY_SHA256_FILE
     pools: null  # PWQ_OPERATOR_POOLS
     report: null  # PWQ_OPERATOR_CONFIG_REPORT
+plugins:
+  registry: null  # PWQ_PLUGIN_REGISTRY

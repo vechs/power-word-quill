@@ -1,0 +1,349 @@
+//! Operator configuration and plugin-supplied declarations have separate trust boundaries.
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeSet,
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+type Check<T> = Result<T, &'static str>;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Registry {
+    directory: PathBuf,
+    #[serde(default)]
+    providers: Providers,
+    installed: Vec<Install>,
+}
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Providers {
+    entitlements: Option<String>,
+    billing: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Install {
+    id: String,
+    manifest: PathBuf,
+    enabled: bool,
+    #[serde(default)]
+    required: bool,
+    #[serde(default)]
+    grants: Vec<String>,
+    service: Option<Connection>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Connection {
+    endpoint: String,
+    credentials_file: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Declaration {
+    api_version: String,
+    kind: String,
+    metadata: Metadata,
+    runtime: Runtime,
+    #[serde(default)]
+    permissions: Vec<String>,
+    #[serde(default)]
+    subscriptions: Vec<String>,
+    #[serde(default)]
+    provides: Vec<String>,
+    #[serde(default)]
+    ui: Ui,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Metadata {
+    id: String,
+    name: String,
+    version: String,
+    publisher: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Runtime {
+    #[serde(rename = "type")]
+    kind: String,
+    module: Option<PathBuf>,
+}
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Ui {
+    #[serde(default)]
+    pages: Vec<Page>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Page {
+    pub id: String,
+    title: String,
+    location: String,
+    icon: String,
+    component: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    controls: Vec<Control>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Control {
+    #[serde(rename = "type")]
+    kind: String,
+    key: String,
+    label: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    options: Vec<String>,
+}
+
+fn label(s: &str, max: usize) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
+}
+fn slug(s: &str) -> bool {
+    (1..=48).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+fn unique<'a>(it: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = BTreeSet::new();
+    it.into_iter().all(|s| seen.insert(s))
+}
+impl Page {
+    fn valid(&self, billing: bool) -> bool {
+        self.location == "account"
+            && slug(&self.id)
+            && label(&self.title, 64)
+            && matches!(
+                self.icon.as_str(),
+                "book" | "spark" | "credit-card" | "receipt"
+            )
+            && self.text.as_ref().is_none_or(|s| label(s, 512))
+            && match self.component.as_str() {
+                "form" => {
+                    (1..=8).contains(&self.controls.len())
+                        && unique(self.controls.iter().map(|v| v.key.as_str()))
+                        && self.controls.iter().all(|c| {
+                            slug(&c.key)
+                                && label(&c.label, 64)
+                                && match c.kind.as_str() {
+                                    "toggle" | "text" => c.options.is_empty(),
+                                    "select" => {
+                                        (1..=16).contains(&c.options.len())
+                                            && unique(c.options.iter().map(String::as_str))
+                                            && c.options.iter().all(|s| label(s, 64))
+                                    }
+                                    _ => false,
+                                }
+                        })
+                }
+                "information" => self.controls.is_empty() && self.text.is_some(),
+                "plan-comparison" | "subscription-manager" => billing && self.controls.is_empty(),
+                _ => false,
+            }
+    }
+    pub(super) fn accepts(&self, values: &Value) -> bool {
+        self.component == "form"
+            && values.as_object().is_some_and(|v| {
+                v.len() == self.controls.len()
+                    && self.controls.iter().all(|c| match c.kind.as_str() {
+                        "toggle" => values[&c.key].is_boolean(),
+                        "select" => values[&c.key]
+                            .as_str()
+                            .is_some_and(|v| c.options.iter().any(|s| s == v)),
+                        "text" => values[&c.key].as_str().is_some_and(|s| {
+                            s.chars().count() <= 256 && !s.chars().any(char::is_control)
+                        }),
+                        _ => false,
+                    })
+            })
+    }
+}
+fn file(path: &Path, limit: u64) -> Check<Vec<u8>> {
+    if !path.is_file() {
+        return Err("Expected a plugin file");
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
+        .map_err(|_| "Cannot read plugin file")?;
+    if bytes.len() as u64 > limit {
+        return Err("Plugin file too large");
+    }
+    Ok(bytes)
+}
+fn child(root: &Path, p: &Path) -> Check<PathBuf> {
+    let path = root
+        .join(p)
+        .canonicalize()
+        .map_err(|_| "Missing plugin file")?;
+    if p.is_absolute() || !path.starts_with(root) {
+        return Err("Plugin path outside allowed directory");
+    }
+    Ok(path)
+}
+fn decode<T: serde::de::DeserializeOwned>(path: &Path) -> Check<T> {
+    serde_yaml_ng::from_slice(&file(path, 128 * 1024)?).map_err(|_| "Invalid plugin YAML")
+}
+fn service(connection: Connection) -> Check<Service> {
+    let url =
+        url::Url::parse(&connection.endpoint).map_err(|_| "Invalid plugin service address")?;
+    if !matches!(url.scheme(), "https" | "http")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+    {
+        return Err("Use a plugin service origin");
+    }
+    let raw = file(&connection.credentials_file, 4096)?;
+    let key = std::str::from_utf8(&raw)
+        .map_err(|_| "Invalid plugin credential")?
+        .trim();
+    if key.len() < 32 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("Invalid plugin credential");
+    }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| "Plugin transport unavailable")?;
+    Ok(Service {
+        origin: url.origin().ascii_serialization(),
+        key: key.into(),
+        client,
+    })
+}
+pub(super) fn load() -> Check<Vec<Plugin>> {
+    let Ok(path) = env::var("PWQ_PLUGIN_REGISTRY") else {
+        return Ok(vec![]);
+    };
+    registry(Path::new(&path))
+}
+
+pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
+    let reg: Registry = decode(path)?;
+    let root = reg
+        .directory
+        .canonicalize()
+        .map_err(|_| "Missing plugin directory")?;
+    if !root.is_dir()
+        || reg.installed.len() > 32
+        || !unique(reg.installed.iter().map(|v| v.id.as_str()))
+    {
+        return Err("Invalid or repeated plugin installation");
+    }
+    let mut plugins = vec![];
+    for entry in reg.installed.into_iter().filter(|i| i.enabled) {
+        let path = child(&root, &entry.manifest)?;
+        let spec: Declaration = decode(&path)?;
+        let m = spec.metadata;
+        let policy = reg.providers.entitlements.as_ref() == Some(&m.id);
+        let billing = reg.providers.billing.as_ref() == Some(&m.id);
+        let provides = |s: &str| spec.provides.iter().any(|v| v == s);
+        let permitted = |s: &str| spec.permissions.iter().any(|v| v == s);
+        if spec.api_version != "plugins.pwq.app/v1"
+            || spec.kind != "Plugin"
+            || m.id != entry.id
+            || !slug(&m.id)
+            || !label(&m.name, 64)
+            || !label(&m.publisher, 96)
+            || !label(&m.version, 48)
+            || m.version.split('.').count() != 3
+            || !m.version.split('.').all(|v| v.parse::<u32>().is_ok())
+            || spec.permissions.iter().any(|v| {
+                !entry.grants.contains(v)
+                    || !matches!(
+                        v.as_str(),
+                        "accounts.identity.read"
+                            | "campaigns.metadata.read"
+                            | "sessions.metadata.read"
+                            | "input.transform"
+                    )
+            })
+            || !unique(spec.subscriptions.iter().map(String::as_str))
+            || spec.subscriptions.iter().any(|v| !match v.as_str() {
+                "account.created.v1" => permitted("accounts.identity.read"),
+                "campaign.created.v1" => permitted("campaigns.metadata.read"),
+                "session.published.v1" => permitted("sessions.metadata.read"),
+                _ => false,
+            })
+            || spec
+                .provides
+                .iter()
+                .any(|v| !matches!(v.as_str(), "entitlements" | "billing" | "transform"))
+            || policy != provides("entitlements")
+            || billing != provides("billing")
+            || (billing && !policy)
+            || (policy && (!entry.required || !permitted("accounts.identity.read")))
+            || spec.ui.pages.len() > 8
+            || !unique(spec.ui.pages.iter().map(|p| p.id.as_str()))
+            || spec.ui.pages.iter().any(|p| !p.valid(billing))
+            || provides("transform") != permitted("input.transform")
+        {
+            return Err("Incompatible plugin manifest, grant or provider");
+        }
+        let runtime = spec.runtime.kind;
+        let mut remote = None;
+        let mut wasm = None;
+        match (runtime.as_str(), entry.service, spec.runtime.module) {
+            ("service", Some(c), None) => remote = Some(service(c)?),
+            ("wasi", None, Some(module))
+                if !policy && provides("transform") && spec.subscriptions.is_empty() =>
+            {
+                let bytes = file(
+                    &child(path.parent().ok_or("Invalid plugin path")?, &module)?,
+                    2 * 1024 * 1024,
+                )?;
+                wasm = Some(guest::compile(&bytes).map_err(|_| "Invalid WASI component")?);
+            }
+            ("declarative", None, None)
+                if spec.provides.is_empty() && spec.permissions.is_empty() =>
+            {
+                ()
+            }
+            _ => return Err("Invalid plugin runtime configuration"),
+        }
+        plugins.push(Plugin {
+            id: m.id,
+            name: m.name,
+            version: m.version,
+            runtime,
+            required: entry.required,
+            policy,
+            billing,
+            remote,
+            wasm,
+            transform: provides("transform"),
+            subscriptions: spec.subscriptions,
+            pages: spec.ui.pages,
+        });
+    }
+    if reg.providers.entitlements.is_some() && !plugins.iter().any(|p| p.policy)
+        || reg.providers.billing.is_some() && !plugins.iter().any(|p| p.billing)
+    {
+        return Err("Configured plugin provider is unavailable");
+    }
+    if plugins.iter().map(|p| p.pages.len()).sum::<usize>() > 32
+        || plugins
+            .iter()
+            .map(|p| serde_json::to_vec(&p.pages).map_or(512 * 1024, |b| b.len()))
+            .sum::<usize>()
+            > 384 * 1024
+    {
+        return Err("Combined plugin pages exceed client limits");
+    }
+    Ok(plugins)
+}

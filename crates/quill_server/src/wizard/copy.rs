@@ -42,7 +42,7 @@ pub(super) async fn destinations(
                 (SELECT user_id FROM memberships WHERE workspace_id=w.id AND role='owner')), $5)
            AND NOT EXISTS(SELECT FROM wizard_drafts WHERE workspace_id=w.id AND campaign_id=c.id OFFSET 99)
          ORDER BY w.name,c.name,w.id,c.id")
-        .bind(user.id).bind(wid).bind(cid).bind(system).bind(REQUIRE_PLAN.get()!=Some(&false))
+        .bind(user.id).bind(wid).bind(cid).bind(system).bind(!crate::entitlements::policy() && REQUIRE_PLAN.get()!=Some(&false))
         .fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(rows))

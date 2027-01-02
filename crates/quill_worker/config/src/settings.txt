@@ -86,3 +86,4 @@ worker PWQ_OLLAMA_URL inference.providers.ollama.url text http://127.0.0.1:11434
 worker PWQ_OPENAI_URL inference.providers.openai.url text - OpenAI-compatible chat completions URL.
 worker PWQ_OPENAI_MODEL inference.providers.openai.model text - Model identifier for chat completions.
 worker PWQ_OPENAI_API_KEY inference.providers.openai.api_key secret - Optional bearer credential for chat completions.
+server PWQ_PLUGIN_REGISTRY plugins.registry text - Path to the optional operator-managed plugin YAML registry. Restart replicas to apply changes.

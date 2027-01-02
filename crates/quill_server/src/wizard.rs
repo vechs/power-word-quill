@@ -144,7 +144,7 @@ async fn lock_campaign(tx: &mut auth::Tx, user: &User, wid: Uuid, cid: Uuid) -> 
     )
     .bind(wid)
     .bind(cid)
-    .bind(REQUIRE_PLAN.get() != Some(&false))
+    .bind(!crate::entitlements::policy() && REQUIRE_PLAN.get() != Some(&false))
     .fetch_one(&mut **tx)
     .await?;
     if !enabled {

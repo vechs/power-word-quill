@@ -14,6 +14,7 @@ mod materials;
 mod media;
 mod operations;
 mod operator;
+mod plugins;
 mod portal;
 mod relay;
 mod replication;
@@ -69,6 +70,15 @@ impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         match error {
             sqlx::Error::RowNotFound => MISSING,
+            sqlx::Error::Database(e)
+                if e.code().as_deref() == Some("P0001")
+                    && e.message() == "Resource policy unavailable" =>
+            {
+                ApiError(
+                    StatusCode::CONFLICT,
+                    "Refresh your account allowances before adding resources",
+                )
+            }
             sqlx::Error::Database(e)
                 if e.code().as_deref() == Some("P0001")
                     && e.message() == "Owned campaign allowance exhausted" =>
@@ -297,6 +307,8 @@ const MIGRATIONS: &[(i32, &str)] = &[
     ),
     (81, include_str!("../migrations/0081_owner_is_gm.sql")),
     (82, include_str!("../migrations/0082_native_sync.sql")),
+    (83, include_str!("../migrations/0083_policy.sql")),
+    (84, include_str!("../migrations/0084_plugins.sql")),
 ];
 
 #[tokio::main]
@@ -362,6 +374,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     media::schedule_purge(pool.clone(), Arc::clone(&metrics));
     let drain = operations::drain_delay(env::var("PWQ_DRAIN_SECONDS").ok().as_deref())?;
     let (stop, draining) = watch::channel(false);
+    plugins::start(&pool, draining.clone()).await?;
     let state = AppState {
         draining,
         changes: changes::start(&pool, Arc::clone(&metrics)).await?,
@@ -376,6 +389,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(auth::routes()?)
         .merge(relay::routes())
         .merge(extensions::routes())
+        .merge(plugins::routes())
         .merge(wizard::routes())
         .merge(wizard_mcp::routes())
         .merge(materials::routes())
@@ -493,7 +507,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )
             }),
         )
-        .nest("/api/v1", api);
+        .nest("/api/v1", api)
+        .merge(plugins::payments());
     // Serve only the bundled sign-in artwork. Provider discovery supplies keys, never URLs.
     for (path, svg) in [
         ("/login-google.svg", include_str!("../web/login-google.svg")),
@@ -635,6 +650,7 @@ fn check_configuration() -> Result<(), Box<dyn std::error::Error>> {
     auth::hints::validate()?;
     relay::configure()?;
     extensions::configure()?;
+    plugins::check()?;
     let set = |name: &str| env::var(name).is_ok_and(|v| !v.is_empty());
     if let Ok(pass) = env::var("PWQ_ADMIN_PASSWORD")
         && !pass.is_empty()

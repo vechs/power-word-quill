@@ -23,10 +23,14 @@ struct Grant {
 }
 
 async fn enabled(tx: &mut auth::Tx, u: Uuid) -> ApiResult<()> {
-    if !sqlx::query_scalar::<_, bool>("SELECT pwq_wizard_mcp_allowed($1)")
-        .bind(u)
-        .fetch_one(&mut **tx)
-        .await?
+    if !sqlx::query_scalar::<_, bool>(if crate::entitlements::policy() {
+        "SELECT public.pwq_policy_allows($1,'hosted.mcp')"
+    } else {
+        "SELECT public.pwq_wizard_mcp_allowed($1)"
+    })
+    .bind(u)
+    .fetch_one(&mut **tx)
+    .await?
     {
         return Err(DENIED);
     }
@@ -142,15 +146,21 @@ async fn call(
             if !args.is_object() {
                 return Ok(error(-32602, "Expected a JSON object"));
             }
-            if entitlements::managed()
-                && !sqlx::query_scalar::<_, bool>(
-                    "SELECT public.pwq_admit_call($1,$2,'wizard','mcp')",
-                )
-                .bind(user.id)
-                .bind(c)
-                .fetch_one(&mut *tx)
-                .await?
-            {
+            let admitted = if entitlements::policy() {
+                sqlx::query_scalar::<_, bool>("SELECT public.pwq_policy_mcp_call($1)")
+                    .bind(user.id)
+                    .fetch_one(&mut *tx)
+                    .await?
+            } else if entitlements::managed() {
+                sqlx::query_scalar::<_, bool>("SELECT public.pwq_admit_call($1,$2,'wizard','mcp')")
+                    .bind(user.id)
+                    .bind(c)
+                    .fetch_one(&mut *tx)
+                    .await?
+            } else {
+                true
+            };
+            if !admitted {
                 return Err(ApiError(
                     StatusCode::TOO_MANY_REQUESTS,
                     "Tool allowance exhausted. Retry in a minute.",

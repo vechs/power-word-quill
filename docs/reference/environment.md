@@ -157,7 +157,7 @@ An em dash means optional or derived. Defaults below describe the binary.
 | `PWQ_WIZARD_BINDINGS` | `vtt.foundry.wizard_bindings` | — | Array of workspace, campaign, relay_url, world and secret bindings. |
 | `PWQ_WIZARD_BINDINGS_FILE` | `vtt.foundry.wizard_bindings_file` | — | Mounted credential for `PWQ_WIZARD_BINDINGS`. |
 | `PWQ_WIZARD_REQUIRE_PLAN` | `vtt.foundry.require_plan` | false | Require a current campaign owner intelligence plan. |
-| `PWQ_PF2E_CACHE` | `vtt.foundry.pf2e_cache` | — | Generated PF2e mechanics index file. Publish by atomic replacement. Concurrent requests share one parse per revision. An invalid replacement makes the catalogue unavailable until repaired. |
+| `PWQ_PF2E_CACHE` | `vtt.foundry.pf2e_cache` | — | Generated PF2e mechanics index file. |
 | `PWQ_MANAGED_RELAY_ORIGIN` | `vtt.foundry.managed.origin` | — | Private managed relay control plane origin. |
 | `PWQ_MANAGED_RELAY_TOKEN` | `vtt.foundry.managed.token` | — | Shared control credential of at least 32 printable ASCII characters. |
 | `PWQ_MANAGED_RELAY_TOKEN_FILE` | `vtt.foundry.managed.token_file` | — | Mounted credential for `PWQ_MANAGED_RELAY_TOKEN`. |
@@ -182,6 +182,12 @@ An em dash means optional or derived. Defaults below describe the binary.
 | `PWQ_OPERATOR_KEY_SHA256_FILE` | `observability.operator.key_sha256_file` | — | Mounted credential for `PWQ_OPERATOR_KEY_SHA256`. |
 | `PWQ_OPERATOR_POOLS` | `observability.operator.pools` | — | Up to 12 named pool endpoints in name=URL format. |
 | `PWQ_OPERATOR_CONFIG_REPORT` | `observability.operator.report` | — | Optional local snapshot from the server print-config command for the isolated dashboard. |
+
+### Plugin registry
+
+| Variable | YAML key | Default | Purpose |
+| --- | --- | --- | --- |
+| `PWQ_PLUGIN_REGISTRY` | `plugins.registry` | — | Path to the optional operator-managed plugin YAML registry. Restart replicas to apply changes. |
 
 ## PWQ Worker
 

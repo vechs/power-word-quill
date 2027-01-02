@@ -78,14 +78,18 @@ pub(in crate::media) async fn claim(
  FROM candidate WHERE r.id=candidate.id RETURNING r.id,r.batches->0->>'prompt'")
  .bind(workspace).bind(&region).bind(lease).bind(hash).bind(budget).bind(model).fetch_optional(&mut **tx).await?;
     if charge && let (Some((id, _)), Some((context, output))) = (&task, limits) {
-        let reserved: bool = sqlx::query_scalar("SELECT public.pwq_reserve_model($1,$2,$3,$4,$5)")
-            .bind(id)
-            .bind(lease)
-            .bind(model)
-            .bind(context)
-            .bind(output)
-            .fetch_one(&mut **tx)
-            .await?;
+        let reserved: bool = sqlx::query_scalar(if crate::entitlements::policy() {
+            "SELECT public.pwq_policy_reserve($1,$2,$3,$4,$5)"
+        } else {
+            "SELECT public.pwq_reserve_model($1,$2,$3,$4,$5)"
+        })
+        .bind(id)
+        .bind(lease)
+        .bind(model)
+        .bind(context)
+        .bind(output)
+        .fetch_one(&mut **tx)
+        .await?;
         if !reserved {
             // Never release a prompt without a reservation. Allow an explicit
             // retry after funding changes without starving other queued runs.
@@ -139,15 +143,18 @@ pub(in crate::media) async fn update(
             && let Some(counts) = usage
             && let Some(alias) = &counts.model
         {
-            let measured: bool =
-                sqlx::query_scalar("SELECT public.pwq_settle_model($1,$2,$3,$4,$5)")
-                    .bind(id)
-                    .bind(lease)
-                    .bind(alias)
-                    .bind(i32::try_from(counts.input_tokens).map_err(|_| INVALID)?)
-                    .bind(i32::try_from(counts.output_tokens).map_err(|_| INVALID)?)
-                    .fetch_one(&mut *tx)
-                    .await?;
+            let measured: bool = sqlx::query_scalar(if crate::entitlements::policy() {
+                "SELECT public.pwq_policy_settle($1,$2,$3,$4,$5)"
+            } else {
+                "SELECT public.pwq_settle_model($1,$2,$3,$4,$5)"
+            })
+            .bind(id)
+            .bind(lease)
+            .bind(alias)
+            .bind(i32::try_from(counts.input_tokens).map_err(|_| INVALID)?)
+            .bind(i32::try_from(counts.output_tokens).map_err(|_| INVALID)?)
+            .fetch_one(&mut *tx)
+            .await?;
             if !measured {
                 return Err(INVALID);
             }

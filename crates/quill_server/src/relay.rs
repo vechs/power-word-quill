@@ -406,6 +406,15 @@ async fn save(
         payer: managed.then_some(user.id),
     };
     let mut secret = None;
+    if managed
+        && entitlements::policy()
+        && !sqlx::query_scalar::<_, bool>("SELECT public.pwq_policy_allows($1,'managed.relay')")
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await?
+    {
+        return Err(DENIED);
+    }
     if managed || previous.payer.is_some() {
         let service = CONTROL.get().ok_or(ApiError(
             StatusCode::CONFLICT,

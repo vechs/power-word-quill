@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "server": { "apis": [1] },
+  "contracts": { "plugin_api": 1, "event_api": 1, "presentation_api": 1 },
   "desktop": { "requires_api": 1 },
   "android": { "requires_api": 1 },
   "relay": {
