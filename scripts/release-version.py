@@ -52,12 +52,12 @@ if args.expected is not None and current != args.expected:
 field("Cargo.toml", manifest, current, version)
 for name in (
     "power-word-quill", "quill_core", "quill_design", "quill_gallery",
-    "quill_portal", "quill_studio", "quill_sync", "quill_ui", "quill_views", "quill_web",
+    "quill_plugin_library", "quill_portal", "quill_studio", "quill_sync", "quill_ui", "quill_views", "quill_web",
 ):
     field("Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 
 # Android locks the shared path dependencies at the workspace version.
-for name in ("quill_design", "quill_portal", "quill_sync", "quill_ui"):
+for name in ("quill_design", "quill_plugin_library", "quill_portal", "quill_sync", "quill_ui"):
     field("crates/quill_mobile/Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 plist = "platform/macos/Info.plist"
 field(plist, r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", current, version)
