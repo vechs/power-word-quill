@@ -21,6 +21,22 @@ The documentation check validates links in the workspace APIs. The standalone Pi
 
 The default suites skip the [disk-intensive recording test](#check-long-recordings) and three integration tests that open local sockets. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
+## Verify the PF2e creature catalogue
+
+Run from the PWQ repository with Chrome, Node 22 or later, the pinned Rust toolchain and the connector's Python relay dependencies installed. Use a complete public PF2e v14 checkout. Never point this test at a Foundry world.
+
+```sh
+export PWQ_PF2E_SOURCE=/path/to/pf2e
+export PWQ_CONNECTOR_DIR=/path/to/power-word-quill-connector
+python3 tests/server/pf2e_cache.py
+python3 tests/server/catalogue_parity.py
+PWQ_CORPUS_FULL=1 python3 tests/server/pf2e_corpus.py
+```
+
+The first pass builds server templates in scratch storage. The second uses the connector's catalogue parser in a disposable Chrome profile and simulates the paired catalogue replies. Both copy each eligible creature into the editor, reopen it, validate the draft in the server and relay, simulate the GM review and compare the resulting Actor creation payload with its source. The browser also checks that invalid base stats are rejected. The harness substitutes synthetic text only for required action descriptions that were empty in the pack. It counts these cases separately. Unsupported components can still produce warnings.
+
+The **PF2e catalogue round trip** workflow runs on relevant pull requests, weekly and on demand against connector main. Land coordinated connector changes first. The workflow pins the public data revision and uses `PWQ_CORPUS_PINNED=1` to catch missing creatures and drops in the number of mechanics compared. Review the counts and the reasons for exclusions before updating that pin or its coverage thresholds. Do not publish the scratch documents. Keep live GM verification separate for installed module behaviour, persistence and in-game rolls.
+
 ## Check dependency usage
 
 With nightly Rust and `cargo-udeps` installed, run `rustup run nightly cargo udeps --locked --workspace --all-targets --all-features`. This checks the host platform. Check the [browser builds](browser.md) separately when changing WebAssembly dependencies.

@@ -30,6 +30,12 @@ Give the copy its own name. Check the attack bonus, damage and traits, then read
 
 Save to the library. Reopen the saved version before using it in an encounter. Keep the collection and status meaningful for other sessions. To reuse a creature elsewhere, [check the destination and permissions](../server/collaboration.md#prepare-a-campaign-draft) before copying it.
 
+### Check a template before export
+
+In Foundry, check the matched system pack in the GM review. Unchanged abilities can regain their native formatting, buttons and links. A separate trigger or requirement keeps the original body intact. Your own description edits take precedence. A passive consisting entirely of unlabelled Item links may appear blank in PWQ. The GM review identifies links that can be restored while the source pack and its public descriptions are still shared.
+
+Check the ritual DC separately from innate spellcasting. An NPC can have a ritual DC without a spell list. Only a matching, unchanged skill modifier can recover its original condition. Inspect manual conditions, language details and perception notes in the creation review. A missing slot maximum prompts a review of capacity. Unsupported movement types and out-of-range defences appear as omissions.
+
 ## Check the fight
 
 Create an encounter. Confirm party size and level against the characters attending. Choose creatures from the permitted sources, set counts, then choose **Check balance**. In this example one Lantern Warden and two Tide crabs face four characters.

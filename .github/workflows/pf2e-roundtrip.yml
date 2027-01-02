@@ -1,0 +1,74 @@
+name: PF2e catalogue round trip
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+  pull_request:
+    paths:
+      - '.github/workflows/pf2e-roundtrip.yml'
+      - 'scripts/pf2e*.py'
+      - 'crates/quill_design/src/pf2e*.rs'
+      - 'crates/quill_portal/src/accounts/wizard*'
+      - 'crates/quill_portal/src/accounts/wizard/**'
+      - 'crates/quill_server/src/wizard/pf2e*'
+      - 'crates/quill_server/src/wizard/pf2e/**'
+      - 'tests/server/pf2e_*'
+      - 'tests/server/catalogue_parity.py'
+      - 'tests/studio/browser.mjs'
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      PWQ_CONNECTOR_DIR: ${{ github.workspace }}/.build/connector
+      PWQ_PF2E_SOURCE: ${{ github.workspace }}/.build/pf2e
+      PWQ_SERVER_TARGET_DIR: ${{ github.workspace }}/target/server
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check the public connector main branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: vechs/power-word-quill-connector
+          ref: main
+          path: .build/connector
+          persist-credentials: false
+      - name: Read the reviewed v14 data snapshot
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: foundryvtt/pf2e
+          ref: 58a42d35ccbce70f2bdb58930d724c1cab309add
+          path: .build/pf2e
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /packs/pf2e/
+            /system.pf2e.json
+            /static/lang/en.json
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare the local test tools
+        run: |
+          version=$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+          google-chrome --version
+          python3 -m venv "$RUNNER_TEMP/relay-env"
+          "$RUNNER_TEMP/relay-env/bin/pip" install -r "$PWQ_CONNECTOR_DIR/relay/requirements.txt"
+          echo "$RUNNER_TEMP/relay-env/bin" >> "$GITHUB_PATH"
+      - name: Check provider parity and both full catalogue paths
+        env:
+          PWQ_CORPUS_PINNED: '1'
+          PWQ_CORPUS_FULL: '1'
+        run: |
+          python3 tests/server/pf2e_cache.py
+          python3 tests/server/catalogue_parity.py
+          python3 tests/server/pf2e_corpus.py

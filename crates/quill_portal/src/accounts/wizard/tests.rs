@@ -1686,31 +1686,71 @@ fn template_corpus_roundtrip() {
     let root = std::path::PathBuf::from(
         std::env::var_os("QUILL_TEST_PF2E_CORPUS").expect("corpus directory"),
     );
-    let input = BufReader::new(std::fs::File::open(root.join("corpus.jsonl")).expect("input"));
+    let live = root.join("live.jsonl").exists();
+    let file = if live { "live.jsonl" } else { "corpus.jsonl" };
+    let input = BufReader::new(std::fs::File::open(root.join(file)).expect("input"));
     let mut out = BufWriter::new(
         std::fs::File::create_new(root.join("reviewed.jsonl")).expect("fresh output"),
     );
     let mut total = 0;
+    let mut manual = 0;
+    let mut rejected = 0;
     for (index, line) in input.lines().enumerate() {
         let mut sample: Value = serde_json::from_str(&line.expect("record")).expect("local corpus");
-        // Model the mandatory manual edit for action templates with no public text.
-        if let Some(actions) = sample["entry"]["draft"]["actions"].as_array_mut() {
+        if live && sample["reject"] == true {
+            assert!(
+                quill_design::pf2e_catalogue::project(&sample["source"], fields::supported_rule)
+                    .is_none(),
+                "invalid base stats accepted at {index}"
+            );
+            rejected += 1;
+            continue;
+        }
+        let mut app = if live { catalogue_app() } else { open() };
+        app.accounts.wizard.data["wizard_template_origin"] = json!(true);
+        app.accounts_action("a:wizard-templates", "");
+        app.accounts_action("a:wizard-find", "");
+        if live {
+            let mut row = sample["entry"].clone();
+            row["handle"] = json!(0);
+            row["version"] = json!(1);
+            live_result(&mut app, json!({"templates":[row],"page":0}));
+            app.accounts_action("a:wizard-template:0", "");
+            live_result(
+                &mut app,
+                json!({"source":sample["source"].take(),"public_descriptions":true}),
+            );
+        } else {
+            app.accounts_reply(
+                "a:wizard-find",
+                json!({"templates":[sample["entry"]],"page":0,"more":false}),
+            );
+            app.accounts_action("a:wizard-template:0", "");
+        }
+        let projected = &mut app.accounts.wizard.templates["templates"][0]["draft"];
+        assert!(projected.is_object(), "unrepresentable projection {index}");
+        // Only model a manual edit for genuinely missing source prose. Never let
+        // the fixture paper over a parser failure on a populated ability.
+        if let Some(actions) = projected["actions"].as_array_mut() {
             for action in actions {
                 if s(action, "description").trim().is_empty() {
+                    assert!(
+                        !arr(&sample["npc"], "items").iter().any(|item| {
+                            item["type"] == "action"
+                                && item["name"] == action["name"]
+                                && !s(&item["system"]["description"], "value").trim().is_empty()
+                        }),
+                        "lost source action description at {index}"
+                    );
+                    manual += 1;
                     action["description"] = json!("Synthetic text.");
                 }
             }
         }
-        let mut app = open();
-        app.accounts.wizard.data["wizard_template_origin"] = json!(true);
-        app.accounts_action("a:wizard-templates", "");
-        app.accounts_action("a:wizard-find", "");
-        app.accounts_reply(
-            "a:wizard-find",
-            json!({"templates":[sample["entry"]],"page":0,"more":false}),
-        );
-        app.accounts_action("a:wizard-template:0", "");
         app.accounts_action("a:wizard-use-template", "");
+        if live {
+            live_result(&mut app, json!({"current":true}));
+        }
         app.set("wizard-name", "Synthetic export");
         let draft = app
             .wizard_draft()
@@ -1730,5 +1770,11 @@ fn template_corpus_roundtrip() {
     }
     out.flush().expect("output");
     assert!(total > 0);
-    println!("{total} templates passed the shared wizard editor");
+    if live {
+        let expected = std::env::var("QUILL_TEST_REJECTIONS").expect("expected exclusions");
+        assert_eq!(rejected.to_string(), expected);
+    }
+    println!(
+        "{total} templates passed the shared wizard editor, {manual} manual action descriptions"
+    );
 }

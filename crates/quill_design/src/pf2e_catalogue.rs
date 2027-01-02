@@ -240,10 +240,10 @@ fn casting(source: &Value, draft: &mut Value, missing: &mut Vec<String>) {
                 for (rank, n) in prepared {
                     push(rank, Some(n));
                 }
-            } else if let Some(rank) = number(&spell["rank"], 0, 10) {
-                if spell["uses"].is_null() || number(&spell["uses"], 1, 100).is_some() {
-                    push(rank, spell["uses"].as_u64());
-                }
+            } else if let Some(rank) = number(&spell["rank"], 0, 10)
+                && (spell["uses"].is_null() || number(&spell["uses"], 1, 100).is_some())
+            {
+                push(rank, spell["uses"].as_u64());
             }
             if spell["special"] == true {
                 missing.push(format!("{label} · heightening"));
