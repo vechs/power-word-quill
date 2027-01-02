@@ -3509,6 +3509,7 @@ dependencies = [
  "jiff 1.1.1",
  "jni 0.22.5",
  "quill_design",
+ "quill_plugin_library",
  "quill_portal",
  "quill_sync",
  "quill_ui",
@@ -3520,6 +3521,20 @@ dependencies = [
  "tungstenite",
  "uuid",
  "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "quill_plugin_library"
+version = "0.5.2"
+dependencies = [
+ "quill_design",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
+ "url",
 ]
 
 [[package]]

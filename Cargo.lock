@@ -4605,6 +4605,7 @@ dependencies = [
  "quill-wayland",
  "quill_core",
  "quill_design",
+ "quill_plugin_library",
  "quill_portal",
  "quill_sync",
  "quill_ui",
@@ -4836,6 +4837,20 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "quill_plugin_library"
+version = "0.5.2"
+dependencies = [
+ "quill_design",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
+ "url",
 ]
 
 [[package]]
