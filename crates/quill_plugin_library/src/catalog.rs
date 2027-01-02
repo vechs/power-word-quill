@@ -4,16 +4,9 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    time::Duration,
-};
-use url::Url;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// The reviewed catalogue, served independently of PWQ Server.
-pub const CATALOG_URL: &str = "https://vechs.github.io/power-word-quill/plugins/index.json";
-const OFFLINE: &[u8] = include_bytes!("../../../plugins/library/index.json");
-const LIMIT: usize = 512 * 1024;
+pub(crate) const LIMIT: usize = 512 * 1024;
 
 /// A bounded snapshot of packages. Refreshing never installs or upgrades a package.
 #[derive(Clone, Serialize, Deserialize)]
@@ -40,29 +33,22 @@ pub(crate) struct Package {
     pub publisher: String,
     pub version: String,
     pub official: bool,
-    sha256: String,
+    pub(crate) sha256: String,
     manifest: String,
 }
 
 impl Catalog {
-    pub(crate) fn offline() -> Result<Self, Error> {
-        Self::parse(OFFLINE)
-    }
-
-    /// Validate a static index using the same limits and schema as the native loader.
-    /// # Errors
-    /// Rejects corrupt data, unsupported packages and unrecognised fields.
-    pub fn verify(input: impl std::io::Read) -> Result<(), Error> {
+    pub(crate) fn read(input: impl std::io::Read) -> Result<Self, Error> {
         use std::io::Read;
         let mut bytes = Vec::new();
         input
             .take(LIMIT as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| Error::Storage)?;
-        Self::parse(&bytes).map(|_| ())
+        Self::parse(&bytes)
     }
 
-    fn parse(bytes: &[u8]) -> Result<Self, Error> {
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() > LIMIT {
             return Err(Error::Invalid);
         }
@@ -83,51 +69,6 @@ impl Catalog {
             package.check()?;
         }
         Ok(())
-    }
-
-    pub(crate) fn find(&self, id: &str) -> Option<&Package> {
-        self.entries.iter().find(|p| p.id == id)
-    }
-
-    /// Fetch a reviewed catalogue from the configured HTTPS endpoint off the UI thread.
-    /// No redirect following, credential forwarding, secondary downloads or server login.
-    /// # Errors
-    /// Returns an error for an untrusted URL, transport failure or invalid response.
-    pub fn fetch(url: &str) -> Result<Self, Error> {
-        let endpoint = Url::parse(url).map_err(|_| Error::Invalid)?;
-        if endpoint.scheme() != "https"
-            || !endpoint.username().is_empty()
-            || endpoint.password().is_some()
-            || endpoint.query().is_some()
-            || endpoint.fragment().is_some()
-        {
-            return Err(Error::Invalid);
-        }
-        let mut response = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(12)))
-            .build()
-            .new_agent()
-            .get(endpoint.as_str())
-            .header("Accept", "application/json")
-            .call()
-            .map_err(|_| Error::Network)?;
-        if response.status() != 200 {
-            return Err(Error::Network);
-        }
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(LIMIT as u64)
-            .read_to_vec()
-            .map_err(|_| Error::Network)?;
-        let mut catalog = Self::parse(&bytes)?;
-        if endpoint.as_str() != CATALOG_URL {
-            for entry in &mut catalog.entries {
-                entry.official = false;
-            }
-        }
-        Ok(catalog)
     }
 }
 
@@ -152,17 +93,6 @@ fn plain(label: &str, max: usize) -> bool {
 impl Package {
     pub(crate) fn version(&self) -> Result<Version, Error> {
         Version::parse(&self.version).map_err(|_| Error::Invalid)
-    }
-
-    pub(crate) fn follows(&self, old: &Self) -> Result<(), Error> {
-        if self.publisher != old.publisher
-            || self.official != old.official
-            || self.version()? < old.version()?
-            || (self.version == old.version && self.sha256 != old.sha256)
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
     }
 
     pub(crate) fn check(&self) -> Result<(), Error> {
@@ -232,18 +162,5 @@ impl Package {
             }
         }
         Ok(projected)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn packaged_catalogue_is_valid() -> Result<(), Error> {
-        let catalog = Catalog::offline()?;
-        assert!(catalog.entries.iter().any(|entry| entry.official));
-        assert!(catalog.entries.iter().any(|entry| !entry.official));
-        Ok(())
     }
 }

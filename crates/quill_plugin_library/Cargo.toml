@@ -17,3 +17,11 @@ sha2 = "0.11"
 tempfile.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 url = "2"
+
+# Compile the same data-only parser on the build host, including for Android.
+[build-dependencies]
+quill_design = { path = "../quill_design" }
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"

@@ -161,8 +161,7 @@ fn refresh_never_updates_or_removes_an_installed_package() -> Test {
 #[test]
 fn package_integrity_is_not_a_substitute_for_validation() -> Test {
     use sha2::{Digest, Sha256};
-    let index: Value =
-        serde_json::from_slice(include_bytes!("../../../plugins/library/index.json"))?;
+    let index: Value = serde_json::from_slice(OFFLINE)?;
     let package = index["entries"]
         .as_array()
         .ok_or(Error::Invalid)?
@@ -237,4 +236,12 @@ fn refresh_rejects_non_https_and_credentialled_locations_before_network_io() {
     ] {
         assert!(matches!(Catalog::fetch(url), Err(Error::Invalid)));
     }
+}
+
+#[test]
+fn packaged_catalogue_is_valid() -> Result<(), Error> {
+    let catalog = Catalog::offline()?;
+    assert!(catalog.entries.iter().any(|entry| entry.official));
+    assert!(catalog.entries.iter().any(|entry| !entry.official));
+    Ok(())
 }

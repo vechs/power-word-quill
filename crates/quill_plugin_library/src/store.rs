@@ -10,6 +10,25 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+impl Catalog {
+    pub(crate) fn find(&self, id: &str) -> Option<&Package> {
+        self.entries.iter().find(|p| p.id == id)
+    }
+}
+
+impl Package {
+    pub(crate) fn follows(&self, old: &Self) -> Result<(), Error> {
+        if self.publisher != old.publisher
+            || self.official != old.official
+            || self.version()? < old.version()?
+            || (self.version == old.version && self.sha256 != old.sha256)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
+
 const MAX_BYTES: u64 = 3 * 1024 * 1024;
 const MAX_INSTALLED: usize = 32;
 
