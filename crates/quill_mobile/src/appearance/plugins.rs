@@ -1,12 +1,17 @@
 //! Render account pages in GPUI. Only text entry uses Android's input bridge.
 use super::*;
-use quill_design::plugins::{Component, Page as PluginPage, account_pages};
+use quill_design::plugins::{
+    Component, Page as PluginPage, Section, account_pages, offers::Summary, plan_page,
+};
 
 pub(super) struct Editor {
     id: uuid::Uuid,
     page: PluginPage,
     values: Vec<String>,
     pending: Option<(u64, usize)>,
+    loading: Option<Receiver<io::Result<serde_json::Value>>>,
+    usage: Option<Summary>,
+    compare: bool,
 }
 
 impl Editor {
@@ -16,7 +21,23 @@ impl Editor {
             values: page.controls.iter().map(|c| c.initial.clone()).collect(),
             page,
             pending: None,
+            loading: None,
+            usage: None,
+            compare: false,
         }
+    }
+
+    pub(super) fn poll_usage(&mut self) -> bool {
+        let Some(rx) = self.loading.as_ref() else {
+            return false;
+        };
+        self.usage = match rx.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            Ok(Ok(data)) => self.page.plan_summary(&data),
+            _ => None,
+        };
+        self.loading = None;
+        true
     }
 
     fn prompt(&mut self, index: usize) {
@@ -47,32 +68,60 @@ impl Reader {
             })
     }
 
-    pub(super) fn plugin_links(&self, cx: &Context<Self>) -> Vec<gpui::Stateful<Div>> {
+    fn authorised_pages(&self) -> Vec<PluginPage> {
         let Some(base) = &self.appearance.base else {
-            return vec![];
+            return Vec::new();
         };
         if !self.plugin_online() {
-            return vec![];
+            return Vec::new();
         }
+        plan_page(
+            base.plugins(),
+            base.plan_url(&self.appearance.scope).is_some(),
+        )
+        .into_iter()
+        .chain(
+            account_pages(base.plugins())
+                .into_iter()
+                .filter(|page| !page.is_plan()),
+        )
+        .collect()
+    }
+
+    fn load_usage(&mut self) {
+        if let Some(editor) = &self.appearance.plugin
+            && editor.page.is_plan()
+            && editor.loading.is_none()
+            && self.authorised_pages().contains(&editor.page)
+            && let Some(client) = self.account_client()
+        {
+            let rx = client.account_usage(&self.appearance.scope);
+            if let Some(editor) = &mut self.appearance.plugin {
+                editor.usage = None;
+                editor.compare = false;
+                editor.loading = Some(rx);
+            }
+        }
+    }
+
+    pub(super) fn plugin_links(&self, cx: &Context<Self>) -> Vec<gpui::Stateful<Div>> {
         let controls = Controls::new(colours(), 1.25);
-        account_pages(base.plugins())
+        self.authorised_pages()
             .into_iter()
-            .filter(|page| page.component != Component::Plan)
             .enumerate()
             .map(|(index, page)| {
                 let scope = self.appearance.scope.clone();
                 controls
                     .plugin_page(index, &page)
                     .on_click(cx.listener(move |r, _, _, cx| {
-                        if r.plugin_online()
-                            && r.appearance.scope == scope
+                        if r.appearance.scope == scope
                             && r.appearance.plugin.is_none()
-                            && r.appearance
-                                .base
-                                .as_ref()
-                                .is_some_and(|base| account_pages(base.plugins()).contains(&page))
+                            && r.authorised_pages().contains(&page)
                         {
                             r.appearance.plugin = Some(Editor::open(page.clone()));
+                            if page.is_plan() {
+                                r.load_usage();
+                            }
                             cx.notify();
                         }
                     }))
@@ -116,7 +165,7 @@ impl Reader {
 
     pub(crate) fn plugin_form(&self, cx: &Context<Self>) -> Option<Div> {
         let editor = self.appearance.plugin.as_ref()?;
-        if !self.plugin_online() {
+        if !self.authorised_pages().contains(&editor.page) {
             return None;
         }
         let controls = Controls::new(colours(), 1.25);
@@ -129,6 +178,53 @@ impl Reader {
         );
         if !editor.page.text.is_empty() {
             panel = panel.child(label(editor.page.text.clone()).whitespace_normal());
+        }
+        if editor.page.is_plan() {
+            if editor.loading.is_some() {
+                panel = panel.child(label(tr("Loading…")));
+            } else {
+                panel = panel.child(Self::refresh_button("usage-refresh", cx, Self::load_usage));
+                if let Some(summary) = &editor.usage {
+                    let action = cx.listener(move |r, action: &Section, _, cx| {
+                        if let Some(open) = &r.appearance.plugin
+                            && open.id == id
+                            && open.usage.is_some()
+                            && open.page.sections.contains(action)
+                            && r.authorised_pages().contains(&open.page)
+                        {
+                            match action {
+                                Section::Compare => {
+                                    if let Some(editor) = &mut r.appearance.plugin {
+                                        editor.compare = !editor.compare;
+                                        cx.notify();
+                                    }
+                                }
+                                #[cfg(target_os = "android")]
+                                Section::Manage => {
+                                    if let Some(link) = r
+                                        .appearance
+                                        .base
+                                        .as_ref()
+                                        .and_then(|base| base.plan_url(&r.appearance.scope))
+                                    {
+                                        android::open_browser(link);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    });
+                    panel = panel.child(controls.plugin_usage(
+                        &editor.page,
+                        summary,
+                        editor.compare,
+                        move |section, window, cx| action(&section, window, cx),
+                        tr,
+                    ));
+                } else {
+                    panel = panel.child(label(tr("Usage unavailable")));
+                }
+            }
         }
         for (i, control) in editor.page.controls.iter().enumerate() {
             let change = cx.listener(move |r, value: &String, _, cx| {
@@ -194,6 +290,32 @@ impl Reader {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn usage_reply_is_bound_to_the_current_authorised_declaration() {
+        let plugins = json!([{"id":"cloud","version":"2","name":"Cloud","pages":[
+            {"id":"usage","title":"My usage","location":"account","component":"dashboard","sections":[
+                {"component":"usage-meter","source":"account.campaigns","format":"count"}
+            ]}
+        ]}]);
+        let mut editor = Editor::open(plan_page(&plugins, true).expect("declared panel"));
+        let mut data = json!({"version":1,"deployment":"managed","capabilities":{"billing":true},
+            "tier":"Free","plugins":plugins,"campaigns":{"owned":3,"limit":10}});
+        let (tx, rx) = std::sync::mpsc::channel();
+        editor.loading = Some(rx);
+        assert!(!editor.poll_usage());
+        tx.send(Ok(data.clone())).expect("deliver");
+        assert!(editor.poll_usage());
+        let summary = editor.usage.as_ref().expect("matching panel");
+        assert_eq!(summary.usage.metrics.len(), 1);
+        assert_eq!(summary.usage.metrics[0].1.percent, Some(30));
+        data["plugins"] = json!([]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        editor.loading = Some(rx);
+        tx.send(Ok(data)).expect("deliver revocation");
+        assert!(editor.poll_usage());
+        assert!(editor.usage.is_none());
+    }
 
     #[test]
     fn plugin_keyboard_reply_stays_in_the_open_editor() {

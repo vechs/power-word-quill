@@ -38,14 +38,33 @@ impl AccountPreferences {
     }
 }
 
-pub(crate) struct Request {
-    scope: String,
-    save: Option<(AccountPreferences, Value)>,
-    plugin: Option<(String, Value)>,
-    reply: mpsc::Sender<io::Result<AccountPreferences>>,
+pub(crate) enum Request {
+    Usage {
+        scope: String,
+        reply: mpsc::Sender<io::Result<Value>>,
+    },
+    Settings {
+        scope: String,
+        save: Option<(AccountPreferences, Value)>,
+        plugin: Option<(String, Value)>,
+        reply: mpsc::Sender<io::Result<AccountPreferences>>,
+    },
 }
 
 impl Client {
+    /// Fetch the current account's usage for an open, authorised plan panel.
+    /// The request is never queued for replay and has no persistence path.
+    pub fn account_usage(&self, scope: &str) -> mpsc::Receiver<io::Result<Value>> {
+        let (reply, rx) = mpsc::channel();
+        let _ = self
+            .actions
+            .send(Action::Preferences(Box::new(Request::Usage {
+                scope: scope.into(),
+                reply,
+            })));
+        rx
+    }
+
     /// Read account preferences, or save an explicit edit against a previous read.
     /// An error or closed channel requires a new read, never a blind retry.
     pub fn account_preferences(
@@ -54,12 +73,14 @@ impl Client {
         save: Option<(&AccountPreferences, Value)>,
     ) -> mpsc::Receiver<io::Result<AccountPreferences>> {
         let (reply, rx) = mpsc::channel();
-        let _ = self.actions.send(Action::Preferences(Box::new(Request {
-            scope: scope.into(),
-            plugin: None,
-            save: save.map(|(previous, values)| (previous.clone(), values)),
-            reply,
-        })));
+        let _ = self
+            .actions
+            .send(Action::Preferences(Box::new(Request::Settings {
+                scope: scope.into(),
+                plugin: None,
+                save: save.map(|(previous, values)| (previous.clone(), values)),
+                reply,
+            })));
         rx
     }
 
@@ -72,12 +93,14 @@ impl Client {
         body: Value,
     ) -> mpsc::Receiver<io::Result<AccountPreferences>> {
         let (reply, rx) = mpsc::channel();
-        let _ = self.actions.send(Action::Preferences(Box::new(Request {
-            scope: scope.into(),
-            save: None,
-            plugin: Some((path, body)),
-            reply,
-        })));
+        let _ = self
+            .actions
+            .send(Action::Preferences(Box::new(Request::Settings {
+                scope: scope.into(),
+                save: None,
+                plugin: Some((path, body)),
+                reply,
+            })));
         rx
     }
 }
@@ -94,8 +117,30 @@ fn plugin_path(path: &str) -> bool {
 
 impl Remote {
     pub(super) fn preferences(&self, request: Request) {
-        let result = self.exchange_preferences(&request.scope, request.save, request.plugin);
-        let _ = request.reply.send(result);
+        match request {
+            Request::Settings {
+                scope,
+                save,
+                plugin,
+                reply,
+            } => {
+                let result = self.exchange_preferences(&scope, save, plugin);
+                let _ = reply.send(result);
+            }
+            Request::Usage { scope, reply } => {
+                let result = self
+                    .account
+                    .as_ref()
+                    .filter(|account| {
+                        !scope.is_empty() && scope == account.scope() && self.reader.network.active
+                    })
+                    .ok_or_else(invalid)
+                    .and_then(|account| {
+                        fetch(&self.http, &account.origin, &account.token, "capabilities")
+                    });
+                let _ = reply.send(result);
+            }
+        }
     }
 
     fn exchange_preferences(

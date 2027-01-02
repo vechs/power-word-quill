@@ -159,7 +159,12 @@ impl Reader {
         if !connected {
             self.appearance.plugin = None;
         }
-        self.appearance.poll() || changed || connection_changed
+        let plan_changed = self
+            .appearance
+            .plugin
+            .as_mut()
+            .is_some_and(plugins::Editor::poll_usage);
+        self.appearance.poll() || plan_changed || changed || connection_changed
     }
 
     pub(super) fn refresh_appearance(&mut self) {
@@ -228,28 +233,6 @@ impl Reader {
                         Self::refresh_appearance,
                     ));
             }
-        }
-        #[cfg(target_os = "android")]
-        if a.base
-            .as_ref()
-            .and_then(|base| base.plan_url(&a.scope))
-            .is_some()
-        {
-            panel = panel.child(Self::button(
-                "account-plan",
-                tr("Plan and usage"),
-                false,
-                cx,
-                |reader| {
-                    if let Some(state) = reader.account_client().map(|client| client.state())
-                        && state.status == Status::Connected
-                        && let Some(base) = &reader.appearance.base
-                        && let Some(link) = base.plan_url(&state.account_id)
-                    {
-                        android::open_browser(link);
-                    }
-                },
-            ));
         }
         let controls = Controls::new(colours(), 1.25);
         panel = panel.children(self.plugin_links(cx));
