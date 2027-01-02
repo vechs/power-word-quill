@@ -15,7 +15,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import zlib
 
 from build import catalogue
 
@@ -86,7 +85,7 @@ def read_regular(directory, name):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     with os.fdopen(fd, "rb") as stream:
         meta = os.fstat(fd)
-        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_size <= LIMIT)
+        require(stat.S_ISREG(meta.st_mode) and not (meta.st_mode & 0o7111) and meta.st_nlink == 1 and meta.st_size <= LIMIT)
         data = stream.read(LIMIT + 1)
         require(len(data) == meta.st_size)
         return data
@@ -136,11 +135,7 @@ def inspect(root, expected):
         require(isinstance(layers, list) and len(layers) == 2)
         result = {}
         for desc, name in zip(layers, ("metadata.json", "ui.json"), strict=True):
-            data = blob(desc, {TAR, TAR + "+gzip"})
-            if desc["mediaType"].endswith("+gzip"):
-                stream = zlib.decompressobj(31)
-                data = stream.decompress(data, LIMIT + 1)
-                require(len(data) <= LIMIT and stream.eof and not stream.unused_data)
+            data = blob(desc, {TAR})
             # Rebuild and compare the entire archive. Reject additional headers,
             # links, alternate paths, whiteouts, executable bits and nonzero padding.
             require(len(data) >= 1536)
@@ -188,7 +183,7 @@ def main():
             entry = admit(args.layout, args.digest, args.checker)
             print(json.dumps(entry, indent=2, ensure_ascii=False))
     except (ValueError, KeyError, TypeError, RecursionError, OSError, tarfile.TarError,
-            zlib.error, subprocess.SubprocessError):
+            subprocess.SubprocessError):
         sys.exit("Plugin rejected. Check the artifact, digest and native catalogue validator.")
 
 

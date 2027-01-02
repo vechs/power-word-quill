@@ -95,9 +95,15 @@ class Submissions(unittest.TestCase):
         with self.assertRaises(ValueError):
             oci.inspect(self.root, self.pin)
 
-    def test_gzip(self):
+    def test_compressed_layers_rejected(self):
         self.alter(0, gzip.compress, oci.TAR + "+gzip")
-        self.assertEqual(oci.admit(self.root, self.pin, CHECKER)["id"], PACKAGES[0]["id"])
+        with self.assertRaises(ValueError):
+            oci.inspect(self.root, self.pin)
+
+    def test_executable_blob(self):
+        (self.blobs / self.pin[7:]).chmod(0o755)
+        with self.assertRaises(ValueError):
+            oci.inspect(self.root, self.pin)
 
     def test_decompression_limit(self):
         self.alter(1, lambda _: gzip.compress(bytes(4*oci.LIMIT)), oci.TAR + "+gzip")

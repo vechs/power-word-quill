@@ -210,7 +210,7 @@ impl Package {
             }
         }
         let projected = account_pages(
-            &json!([{"id":self.id, "name":self.name, "version":self.version, "pages":pages}]),
+            &json!([{"id":self.id, "name":self.publisher, "version":self.version, "pages":pages}]),
         );
         if projected.len() != expected || populated != settings.len() {
             return Err(Error::Invalid);

@@ -198,6 +198,30 @@ pub fn expand_pages(ui: &serde_json::Value) -> Option<Vec<serde_json::Value>> {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
                 || !preset.is_object()
                 || preset.get("extends").is_some()
+                || [
+                    ("title", 64),
+                    ("text", 512),
+                    ("label", 64),
+                    ("tab", 32),
+                    ("id", 48),
+                    ("key", 48),
+                ]
+                .iter()
+                .any(|(key, limit)| {
+                    preset
+                        .get(key)
+                        .is_some_and(|v| !v.as_str().is_some_and(|s| label(s, *limit)))
+                })
+                || preset
+                    .get("icon")
+                    .is_some_and(|v| !v.as_str().is_some_and(icon))
+                || preset.get("navigation").is_some_and(|v| {
+                    !serde_json::from_value::<Vec<Slot>>(v.clone())
+                        .is_ok_and(|slots| valid_slots(&slots))
+                })
+                || preset
+                    .get("presentation")
+                    .is_some_and(|v| serde_json::from_value::<Presentation>(v.clone()).is_err())
                 || !matches!(
                     (preset.get("component"), preset.get("type")),
                     (Some(Value::String(_)), None) | (None, Some(Value::String(_)))
