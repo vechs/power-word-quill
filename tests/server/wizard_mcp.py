@@ -99,6 +99,11 @@ def exercise(env, west, east):
     clean.pop("preserved")
     clean["spellcasting"]=[dict(name="Tide",mode="ritual",dc=0,attack=0)]
     assert call("validate_draft",draft=clean)==dict(valid=True,balance=None)
+    origin = dict(name="Water spirit", publication="Synthetic", text=["a"*64])
+    assert call("validate_draft",draft=dict(clean,template_origin=origin)) is None
+    suggested = dict(clean,template_origin=origin)
+    suggested.pop("kind")
+    assert call("suggest_monster",base=1,**suggested) is None
     original.pop('kind')
     assert call('suggest_monster',base=1,**original) is None
     choices={"choices":{"actions":[{"name":"Signal","cost":1}]}}

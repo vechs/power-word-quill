@@ -107,3 +107,8 @@ def collections(west, east, ws, owner, gm, path, call, template, renew):
         legacy = dict(source, base=1, id=created["id"], version=1, strike_ranges=True)
         api(east, sibling, owner, legacy, status=409)
         assert api(west, sibling, owner, dict(legacy, wizard_rule_profiles=True))["version"] == 2
+        seeded = dict(template, template_origin=dict(name="Tide", text=[]))
+        created = api(west, sibling, owner, dict(source, base=1, draft=seeded))
+        legacy = dict(source, base=1, id=created["id"], version=1, strike_ranges=True, wizard_rule_profiles=True)
+        api(east, sibling, owner, legacy, status=409)
+        assert api(west, sibling, owner, dict(legacy, wizard_template_origin=True, draft=seeded))["version"] == 2

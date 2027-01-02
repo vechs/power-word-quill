@@ -16,6 +16,8 @@ pub(super) struct Monster {
     perception: i32,
     speed: i32,
     #[serde(default, deserialize_with = "provided")]
+    template_origin: Option<TemplateOrigin>,
+    #[serde(default, deserialize_with = "provided")]
     strike: Option<String>,
     #[serde(default, deserialize_with = "provided")]
     attack: Option<i32>,
@@ -71,6 +73,34 @@ pub(super) struct Monster {
     preserved: Vec<preservation::Preserved>,
 }
 
+// A hint for matching a compendium template inside the reviewing GM's client.
+// No source document, URI, or executable expression crosses the wire.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TemplateOrigin {
+    name: String,
+    #[serde(default, deserialize_with = "provided")]
+    publication: Option<String>,
+    text: Vec<String>,
+}
+
+impl TemplateOrigin {
+    fn valid(&self) -> bool {
+        plain(&self.name, false)
+            && self.publication.as_deref().is_none_or(|book| {
+                !book.is_empty()
+                    && book.trim() == book
+                    && !book.contains('\n')
+                    && book.chars().count() <= 200
+                    && plain(book, true)
+            })
+            && self.text.len() <= 256
+            && self.text.iter().all(|hash| {
+                hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+    }
+}
+
 impl Monster {
     pub(super) fn validate(mut self, template: bool) -> ApiResult<Value> {
         match (self.strike, self.attack, self.damage, self.damage_type) {
@@ -99,6 +129,10 @@ impl Monster {
         }
         if self.system == "pf2e"
             && plain(&self.name, false)
+            && self
+                .template_origin
+                .as_ref()
+                .is_none_or(TemplateOrigin::valid)
             && prose(&self.description)
             && (-1..=25).contains(&self.level)
             && (1..=5000).contains(&self.hp)
@@ -238,6 +272,37 @@ mod tests {
         json!({"system":"pf2e","kind":"monster","name":"Sentinel","description":"",
                "level":2,"hp":24,"ac":18,"fortitude":6,"reflex":5,"will":8,
                "perception":6,"speed":0})
+    }
+
+    #[test]
+    fn template_origin_only_carries_bounded_names_and_text_digests() {
+        let mut draft = npc();
+        let field = "template_origin";
+        draft[field] = json!({"name":"Wave", "text":[]});
+        assert!(validate(&draft).is_ok());
+        let full =
+            json!({"name":"Wave", "publication":"W".repeat(200), "text":vec!["b".repeat(64);256]});
+        draft[field] = full.clone();
+        assert!(validate(&draft).is_ok());
+        for (key, bad) in [
+            ("name", json!("")),
+            ("name", json!("@UUID[invalid]")),
+            ("publication", Value::Null),
+            ("publication", json!("W".repeat(201))),
+            ("publication", json!("a\nb")),
+            ("text", json!(["A".repeat(64)])),
+            ("text", json!(["0".repeat(63)])),
+            ("text", json!(vec!["a".repeat(64); 257])),
+            ("uuid", json!("Actor.unexpected")),
+        ] {
+            draft[field] = full.clone();
+            draft[field][key] = bad;
+            assert!(validate(&draft).is_err(), "{key}");
+        }
+        for invalid in [Value::Null, json!({"name":"Rose"}), json!({"text":[]})] {
+            draft[field] = invalid;
+            assert!(validate(&draft).is_err());
+        }
     }
 
     #[test]

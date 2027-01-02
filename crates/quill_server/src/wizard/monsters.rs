@@ -257,6 +257,8 @@ pub(super) struct Mutation {
     strike_ranges: bool,
     #[serde(default)]
     wizard_rule_profiles: bool,
+    #[serde(default)]
+    wizard_template_origin: bool,
     scope: String,
     #[serde(default, deserialize_with = "provided")]
     id: Option<Uuid>,
@@ -361,12 +363,17 @@ async fn upsert(
             .await?
         }
         (Some(id), Some(version)) if version > 0 => {
-            if !body.strike_ranges || !body.wizard_rule_profiles {
+            if !body.strike_ranges || !body.wizard_rule_profiles || !body.wizard_template_origin {
                 let stored: Value = sqlx::query_scalar("SELECT draft FROM wizard_monsters
                     WHERE id=$1 AND version=$2 AND author=$3 AND workspace_id IS NOT DISTINCT FROM $4 FOR UPDATE")
                     .bind(id).bind(version).bind(gm).bind(workspace)
                     .fetch_optional(&mut **tx).await?.ok_or(STALE)?;
-                require_legacy_safe_edit(&stored, body.strike_ranges, body.wizard_rule_profiles)?;
+                require_legacy_safe_edit(
+                    &stored,
+                    body.strike_ranges,
+                    body.wizard_rule_profiles,
+                    body.wizard_template_origin,
+                )?;
             }
             sqlx::query_as("UPDATE wizard_monsters SET collection=$1,draft=$2,shared=coalesce($3,shared),version=version+1
                 WHERE id=$4 AND version=$5 AND author=$6 AND workspace_id IS NOT DISTINCT FROM $7

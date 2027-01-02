@@ -322,6 +322,7 @@ def transfers(env, west, east):
     token = api(west, "/native/wizard", native["token"],
                 dict(username="admin", password=password))["token"]
     selected = api(west, x, token, select, "PUT")
+    assert selected["wizard_template_origin"] is True
     assert selected["strike_ranges"] is True and selected["wizard_rule_profiles"] is True
     draft = dict(system="pf2e", kind="item", name="Ferry token", level=1,
                  rarity="common", bulk="L", price_gp=5, description="A small coin.")
@@ -392,6 +393,7 @@ def transfers(env, west, east):
     if fixture := os.environ.get("PWQ_PF2E_ROUNDTRIP"):
         npc = json.loads(Path(fixture).read_text())
     preserved = [dict(name="Signal", kind="effect", data=dict(priority=5, traits=["secret"]))]
+    npc = dict(npc, template_origin=dict(name="Seed", publication="Synthetic", text=["d"*64]))
     monster = dict(npc, preserved=preserved)
     saved = api(west, x, gm, dict(base=moved["revision"], draft=monster, **location))
     mid = next(row["id"] for row in saved["drafts"] if row["draft"] == monster)
@@ -404,6 +406,12 @@ def transfers(env, west, east):
     copied = api(east, x + "/copy", gm, dict(target, target_base=dest, **selected))
     assert any(row["id"] == copied["id"] and row["draft"] == monster
                for row in api(west, y, gm)["drafts"])
+    # A profile-aware but template-unaware client must not erase source matching.
+    legacy = dict(selected, draft=basic, strike_ranges=True, wizard_rule_profiles=True)
+    api(east, x, gm, legacy, status=409)
+    assert api(west, x, gm) == saved
+    saved = api(east, x, gm, dict(legacy, wizard_template_origin=True, draft=monster))
+    assert saved["revision"] == selected["base"] + 1
     # A legacy editor never sees these fields. A rejected write must preserve
     # both the saved strike and its version, including on a different replica.
     ranged = dict(basic, strike="Bow", attack=6, damage="1d6", damage_type="piercing", range_increment=60)

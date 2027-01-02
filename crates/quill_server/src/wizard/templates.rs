@@ -175,7 +175,7 @@ fn mechanics_only(value: &Value) -> bool {
     match value {
         Value::Array(rows) => rows.iter().all(mechanics_only),
         Value::Object(fields) => fields.iter().all(|(key, v)| match key.as_str() {
-            "preserved" => false,
+            "preserved" | "template_origin" => false,
             "description" => v == "",
             _ => mechanics_only(v),
         }),

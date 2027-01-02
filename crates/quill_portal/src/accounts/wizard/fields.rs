@@ -304,6 +304,7 @@ impl App {
         }
         self.fields.clear();
         self.accounts.wizard.source_ids.clear();
+        self.accounts.wizard.template_origin = draft["template_origin"].clone();
         self.set("wizard-name", s(draft, "name"));
         self.set("wizard-description", s(draft, "description"));
         self.wizard_seed(kind, "", draft);
@@ -549,6 +550,9 @@ impl App {
         }
         if w.data["system"] == "pf2e" {
             self.pf_save(&mut draft)?;
+            if w.kind == "monster" && w.template_origin.is_object() {
+                draft["template_origin"] = w.template_origin.clone();
+            }
             if w.kind == "item" && draft["item_type"] == "equipment" {
                 // Older relays already accept the implicit default.
                 draft
@@ -570,6 +574,9 @@ pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
         format!("{} · {}", s(d, "system"), s(d, "kind")),
     ));
     rows.push(text("h3", s(d, "name")));
+    if let Some(name) = d["template_origin"]["name"].as_str() {
+        rows.push(text("small", format!("Foundry template · {name}")));
+    }
     rows.push(text("p", s(d, "description")).class("foundry-body"));
     rows.push(group(
         "wizard-grid",

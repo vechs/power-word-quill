@@ -455,6 +455,7 @@ function sendWizard({epoch,relay,world,token,draft,approval,requiresRuleProfiles
                 if(!submitted && message.op==='ready') {
                     const features=Array.isArray(message.features)?message.features:null
                     if(approval && !features?.includes('wizard_grant'))return failed()
+                    if(draft.template_origin && !features?.includes('wizard_template_origin'))return finish('unsupported_template')
                     if(requiresRuleProfiles && !features?.includes('wizard_rule_profiles'))return finish('unsupported_profiles')
                     if(draft.game_notices && !features?.includes('wizard_notices'))return finish('unsupported_notices')
                     if(draft.artwork && !features?.includes('wizard_artwork'))return finish('unsupported_artwork')

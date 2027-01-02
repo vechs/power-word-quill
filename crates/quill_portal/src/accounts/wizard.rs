@@ -36,6 +36,7 @@ enum Step {
 pub(super) struct Wizard {
     live: catalogue::Live,
     source_ids: Vec<String>,
+    template_origin: Value,
     show_notices: bool,
     campaign: String,
     workspace: String,
@@ -66,6 +67,17 @@ pub(super) struct Wizard {
     outcome: String,
     mcp: String,
 }
+fn digest_hex(body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(body.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, b| {
+            use std::fmt::Write as _;
+            write!(&mut hex, "{b:02x}").expect("writing to String");
+            hex
+        })
+}
+
 impl Wizard {
     fn destination(&self) -> Option<&Value> {
         self.target.and_then(|i| self.destinations.get(i))
@@ -130,7 +142,6 @@ impl Wizard {
         .then_some(target)
     }
     fn notice_bundle(&self) -> Option<Value> {
-        use sha2::{Digest, Sha256};
         let mut notices = json!({});
         for source in arr(self.selected(), "game_sources") {
             if let Some(id) = source.get("notice_id") {
@@ -139,16 +150,7 @@ impl Wizard {
                     continue;
                 }
                 let body = self.data["game_notices"][key].as_str()?;
-                if body.len() > 131072
-                    || Sha256::digest(body.as_bytes()).iter().fold(
-                        String::with_capacity(64),
-                        |mut hex, b| {
-                            use std::fmt::Write as _;
-                            write!(&mut hex, "{b:02x}").expect("writing to String");
-                            hex
-                        },
-                    ) != key
-                {
+                if body.len() > 131072 || digest_hex(body) != key {
                     return None;
                 }
                 notices[key] = json!(body);
@@ -297,7 +299,11 @@ impl App {
         }
         // Older servers reject unknown request fields.
         if matches!(tag, "a:wizard-save" | "a:wizard-monster-saved") && body.get("id").is_some() {
-            for capability in ["strike_ranges", "wizard_rule_profiles"] {
+            for capability in [
+                "strike_ranges",
+                "wizard_rule_profiles",
+                "wizard_template_origin",
+            ] {
                 if state.data[capability] == true {
                     body[capability] = json!(true);
                 }
@@ -316,6 +322,7 @@ impl App {
         let w = &mut self.accounts.wizard;
         w.step = Step::List;
         w.source_ids.clear();
+        w.template_origin = Value::Null;
         w.show_notices = false;
         w.parts = fields::Parts::default();
         w.art_png.clear();

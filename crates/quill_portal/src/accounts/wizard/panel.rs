@@ -190,6 +190,9 @@ impl App {
                     field("textinput", "wizard-name", self.get("wizard-name")),
                 ));
                 if pf && w.kind == "monster" {
+                    if let Some(name) = w.template_origin["name"].as_str() {
+                        rows.push(text("small",format!("Foundry template · {name} · Original public notes can be restored. Edited descriptions stay in GM notes.")));
+                    }
                     self.monster_destination(&mut rows);
                 }
                 rows.push(labelled(
@@ -547,6 +550,7 @@ impl App {
                     "created_legacy"=>"Foundry confirmed creation. This connection did not report full encounter support. Check Scenes, Journals and the combat tracker before taking further action.",
                     "unsupported_notices"=>"Nothing sent. Update the relay and Foundry connector to preserve game notices, then reconnect the GM.",
                     "unsupported_artwork"=>"Nothing sent. Update the relay and Foundry connector to support artwork, then reconnect the GM.",
+                    "unsupported_template"=>"Nothing sent. Update the relay and Foundry connector to support native creature templates, then reconnect the GM.",
                     "unsupported_profiles"=>"Nothing sent. Update the relay and Foundry connector to preserve these Rule Elements, then reconnect the GM.",
                     "unsupported_range"=>"Nothing sent. The relay and connector must both support ranged strikes. Update them and reconnect the GM.",
                     "unsupported_encounter"=>"Nothing sent. The connected module does not advertise linked encounters. Update the connector and reconnect the GM.",

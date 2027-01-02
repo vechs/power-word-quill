@@ -166,6 +166,9 @@ fn template_mechanics(row: &mut Value) {
     let Some(draft) = row.get_mut("draft") else {
         return;
     };
+    if let Some(fields) = draft.as_object_mut() {
+        fields.remove("template_origin");
+    }
     if let Some(description) = draft.get_mut("description") {
         *description = json!("");
     }
@@ -180,11 +183,12 @@ fn template_mechanics(row: &mut Value) {
 
 #[test]
 fn indexed_prose_stays_out_of_model_context() {
-    let mut row = json!({"draft":{"name":"Test","description":"Book text","actions":[{"name":"Flash","description":"Book text","cost":1}],"preserved":[{}]}});
+    let mut row = json!({"draft":{"name":"Test","description":"Book text","actions":[{"name":"Flash","description":"Book text","cost":1}],"preserved":[{}],"template_origin":{"name":"Guide","text":[]}}});
     template_mechanics(&mut row);
     assert!(!row.to_string().contains("Book text"));
     assert_eq!(row["draft"]["actions"][0]["cost"], 1);
     assert_eq!(row["preserved_count"], 1);
+    assert!(row["draft"].get("template_origin").is_none());
 }
 
 fn proposal_balance(draft: &Value) -> ApiResult<Value> {
@@ -308,6 +312,7 @@ impl Scope {
                 let mut draft = fields.remove("draft").ok_or(INVALID)?;
                 let values = draft.as_object_mut().ok_or(INVALID)?;
                 if values.contains_key("preserved")
+                    || values.contains_key("template_origin")
                     || values.insert("system".into(), json!("pf2e")).is_some()
                 {
                     return Err(INVALID);
@@ -350,6 +355,7 @@ impl Scope {
                     .and_then(|v| v.as_i64())
                     .ok_or(INVALID)?;
                 if fields.contains_key("preserved")
+                    || fields.contains_key("template_origin")
                     || fields.contains_key("kind")
                     || fields.contains_key("system")
                 {

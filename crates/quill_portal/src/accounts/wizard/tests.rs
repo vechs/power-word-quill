@@ -796,6 +796,7 @@ fn indexed_monster_selects_only_reviewed_parts_in_a_new_entry() {
 #[test]
 fn renamed_template_keeps_full_prose_and_selected_spells_through_foundry_review() {
     let mut app = open();
+    app.accounts.wizard.data["wizard_template_origin"] = json!(true);
     let spells = (0..26)
         .map(|i| {
             json!({
@@ -818,7 +819,7 @@ fn renamed_template_keeps_full_prose_and_selected_spells_through_foundry_review(
     app.accounts_action("a:wizard-find", "");
     app.accounts_reply(
         "a:wizard-find",
-        json!({"templates":[{"title":"Keeper","draft":draft}],"page":0,"more":false}),
+        json!({"templates":[{"title":"Keeper","publication":"Tide Book","draft":draft}],"page":0,"more":false}),
     );
     app.accounts_action("a:wizard-template:0", "");
     let picker = format!("{:?}", app.wizard_workspace());
@@ -835,6 +836,10 @@ fn renamed_template_keeps_full_prose_and_selected_spells_through_foundry_review(
     app.accounts_action("a:wizard-save", "");
     let saved = &last(&app)["body"]["draft"];
     assert_eq!(saved["name"], "Reef keeper");
+    assert_eq!(saved["template_origin"]["name"], "Keeper");
+    assert_eq!(saved["template_origin"]["publication"], "Tide Book");
+    assert_eq!(arr(&saved["template_origin"], "text").len(), 2);
+    assert!(!saved["template_origin"].to_string().contains("Cast"));
     assert_eq!(saved["description"], draft["description"]);
     assert_eq!(saved["actions"], draft["actions"]);
     assert_eq!(saved["spellcasting"], json!([draft["spellcasting"][0]]));
@@ -1174,12 +1179,14 @@ fn reusable_monsters_are_private_by_default_and_version_bound() {
         app.accounts_action("a:wizard-monster:share", "");
         app.accounts.wizard.data["strike_ranges"] = json!(true);
         app.accounts.wizard.data["wizard_rule_profiles"] = json!(true);
+        app.accounts.wizard.data["wizard_template_origin"] = json!(true);
         app.accounts_action("a:wizard-save", "");
         let edit = &last(&app)["body"];
         assert_eq!(edit["scope"], scope);
         assert_eq!(edit["id"], "secret-id");
         assert_eq!(edit["strike_ranges"], true);
         assert_eq!(edit["wizard_rule_profiles"], true);
+        assert_eq!(edit["wizard_template_origin"], true);
         assert_eq!(edit["version"], 3);
         assert_eq!(edit["shared"] == true, scope == "workspace");
     }

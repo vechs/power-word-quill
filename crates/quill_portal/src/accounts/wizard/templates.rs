@@ -24,6 +24,40 @@ pub(super) fn source(t: &Value) -> String {
         None => source.to_owned(),
     }
 }
+// No document IDs, raw HTML or copies of original descriptions travel with
+// a draft. The connector uses these digests only to recognise unedited text.
+// Name changes to the Actor itself should not break its source association.
+fn origin(t: &Value, draft: &Value) -> Value {
+    let mut value = json!({"name":draft["name"],"text":[]});
+    let book = s(t, "publication");
+    if !book.is_empty() && book.chars().count() <= 200 {
+        value["publication"] = json!(book);
+    }
+    let max = 30_000_usize.saturating_sub(draft.to_string().len() + value.to_string().len() + 32);
+    let mut hashes = Vec::new();
+    for (group, part) in std::iter::once(("monster", draft)).chain(
+        ["actions", "passives", "items", "effects"]
+            .into_iter()
+            .flat_map(|group| arr(draft, group).iter().map(move |part| (group, part))),
+    ) {
+        if hashes.len() >= (max / 67).min(256) {
+            break;
+        }
+        let name = if group == "monster" {
+            ""
+        } else {
+            s(part, "name").trim()
+        };
+        let description = s(part, "description").trim();
+        if !description.is_empty() {
+            let key = json!([group, name, description]).to_string();
+            hashes.push(digest_hex(&key));
+        }
+    }
+    value["text"] = json!(hashes);
+    value
+}
+
 // Some legacy indexes and incomplete source entries have no action text.
 // Keep the option to exclude only those actions without discarding their peers.
 fn blank_actions(draft: &Value) -> impl Iterator<Item = usize> + '_ {
@@ -146,6 +180,12 @@ impl App {
                     } else {
                         copy[section.key] = Value::Array(kept);
                     }
+                }
+                if copy["system"] == "pf2e"
+                    && copy["kind"] == "monster"
+                    && w.data["wizard_template_origin"] == true
+                {
+                    copy["template_origin"] = origin(t, &copy);
                 }
                 let missing_text = blank_actions(&copy).next().is_some();
                 let sources = Wizard::provenance(t);

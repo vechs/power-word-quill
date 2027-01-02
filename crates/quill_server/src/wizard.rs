@@ -237,7 +237,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"game_notices":notices,"catalogue":catalogue::provider(wid,cid,&target),"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"wizard_rule_profiles":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"game_notices":notices,"catalogue":catalogue::provider(wid,cid,&target),"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"wizard_rule_profiles":true,"wizard_template_origin":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -347,6 +347,8 @@ struct Edit {
     strike_ranges: bool,
     #[serde(default)]
     wizard_rule_profiles: bool,
+    #[serde(default)]
+    wizard_template_origin: bool,
     draft: Value,
     #[serde(default, deserialize_with = "provided")]
     status: Option<String>,
@@ -368,9 +370,16 @@ fn require_legacy_safe_edit(
     stored: &Value,
     strike_ranges: bool,
     rule_profiles: bool,
+    template_origin: bool,
 ) -> ApiResult<()> {
     if stored["system"] != "pf2e" {
         return Ok(());
+    }
+    if !template_origin && stored.get("template_origin").is_some() {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "This draft uses a Foundry template. Update PWQ or reload the browser before editing.",
+        ));
     }
     if !rule_profiles && pf2e::uses_rule_profiles(stored) {
         return Err(ApiError(
@@ -413,10 +422,17 @@ async fn save(
     let id = if let Some(id) = body.id {
         validate_draft(&body.draft)?;
         advance(&mut tx, wid, cid, body.base, Some(system)).await?;
-        if (!body.strike_ranges || !body.wizard_rule_profiles) && system == "pf2e" {
+        if (!body.strike_ranges || !body.wizard_rule_profiles || !body.wizard_template_origin)
+            && system == "pf2e"
+        {
             let stored: Value = sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE")
                 .bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
-            require_legacy_safe_edit(&stored, body.strike_ranges, body.wizard_rule_profiles)?;
+            require_legacy_safe_edit(
+                &stored,
+                body.strike_ranges,
+                body.wizard_rule_profiles,
+                body.wizard_template_origin,
+            )?;
         }
         // Artwork belongs to one kind of object. Do not carry it through
         // a change of kind made by a client without artwork controls.
