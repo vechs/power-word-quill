@@ -815,6 +815,9 @@ pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
                         "skill_modifiers" => {
                             format!("{name} · {} · {}", v["modifier"], s(v, "condition"))
                         }
+                        "skills" if v["kind"] == "lore" => {
+                            format!("Lore · {name} · {}", v["modifier"])
+                        }
                         "skills" => format!("{name} · {}", v["modifier"]),
                         "attacks" => format!(
                             "{name} · {:+} · {} {}",

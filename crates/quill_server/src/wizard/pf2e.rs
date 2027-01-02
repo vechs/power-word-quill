@@ -58,13 +58,13 @@ struct Creature {
 // Mirror the connector's plain-text boundary, including hidden format controls,
 // token-shaped strings and enrichers such as @UUID[...] or @Check [...].
 pub(super) fn plain(s: &str, description: bool) -> bool {
-    text(s, description, false)
+    text(s, description, false, 80)
 }
 
 // Only the local GM connector can convert these names to Foundry UUIDs.
 // Never permit inline rolls, raw enrichers or wiki tokens in names or rules.
 fn prose(s: &str) -> bool {
-    text(s, true, true)
+    text(s, true, true, 80)
 }
 
 fn wiki_links(mut s: &str) -> bool {
@@ -103,13 +103,13 @@ fn wiki_links(mut s: &str) -> bool {
     !s.contains("]]")
 }
 
-fn text(s: &str, description: bool, links: bool) -> bool {
+fn text(s: &str, description: bool, links: bool, label_limit: usize) -> bool {
     use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
     let enriches = |after: &str| {
         let suffix = after.trim_start_matches(|c: char| c.is_alphanumeric() || "_.:-".contains(c));
         suffix.len() != after.len() && suffix.trim_start().starts_with('[')
     };
-    s.chars().count() <= if description { 3000 } else { 80 }
+    s.chars().count() <= if description { 3000 } else { label_limit }
         && (description || (!s.is_empty() && s.trim() == s))
         && !s.chars().any(|c| {
             (c.is_control() && !(description && c == '\n'))
@@ -357,6 +357,19 @@ mod tests {
         }
         monster.as_object_mut().expect("object").remove("actions");
         monster["adjustment"] = json!("elite");
+        monster["skills"] = json!([{"name":"Tide Lore","modifier":170,"kind":"lore"}]);
+        assert!(validate_draft(&monster).is_ok());
+        for bad in [
+            json!({"name":"Stealth","modifier":61}),
+            json!({"name":"Tide Lore","modifier":201,"kind":"lore"}),
+            json!({"name":"Tide Lore","modifier":1,"kind":null}),
+            json!({"name":"Tide Lore","modifier":1,"kind":"other"}),
+            json!({"name":"<bad>","modifier":1,"kind":"lore"}),
+            json!({"name":"Tide Lore","modifier":1,"kind":"lore","rules":[]}),
+        ] {
+            monster["skills"] = json!([bad]);
+            assert!(validate_draft(&monster).is_err());
+        }
         monster["skills"] = json!([{"name":"Stealth","modifier":12}]);
         monster["attacks"] =
             json!([{"name":"Claw","attack":4,"damage":"1d6","damage_type":"slashing"}]);

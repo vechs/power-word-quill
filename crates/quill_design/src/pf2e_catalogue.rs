@@ -12,9 +12,12 @@ fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 fn name(v: &Value) -> Option<&str> {
+    bounded_name(v, 80)
+}
+fn bounded_name(v: &Value, limit: usize) -> Option<&str> {
     let s = v.as_str()?.trim();
     (!s.is_empty()
-        && s.chars().count() <= 80
+        && s.chars().count() <= limit
         && !s.contains(['<', '>', '{', '}', '[', ']'])
         && !s.chars().any(char::is_control))
     .then_some(s)
@@ -101,6 +104,13 @@ pub fn component(
     missing: &mut Vec<String>,
     accept: fn(&Value) -> bool,
 ) -> Option<(&'static str, Value)> {
+    if v["type"] == "lore" {
+        let title = bounded_name(&v["name"], 160)?;
+        return Some((
+            "skills",
+            json!({"kind":"lore","name":title,"modifier":number(&v["modifier"],-10,200)?}),
+        ));
+    }
     let title = name(&v["name"])?;
     let mut row = json!({"name":title,"description":text(&v["description"])});
     let key = match text(&v["type"]) {
@@ -108,12 +118,6 @@ pub fn component(
             row = strike(v)?;
             row["name"] = json!(title);
             return Some(("attacks", row));
-        }
-        "lore" => {
-            return Some((
-                "skills",
-                json!({"name":title,"modifier":number(&v["modifier"],-10,60)?}),
-            ));
         }
         "action" if v["action"] == "passive" => "passives",
         "action" => {

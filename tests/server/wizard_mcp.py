@@ -49,6 +49,10 @@ def exercise(env, west, east):
             assert strike["properties"][range_key]["maximum"] == 10000
     assert npc["properties"]["attacks"]["maxItems"]==10
     assert npc["then"]["properties"]["attacks"]["maxItems"]==9
+    ordinary, lore = npc["properties"]["skills"]["items"]["oneOf"]
+    assert ordinary["properties"]["modifier"]["maximum"] == 60
+    assert lore["properties"]["kind"] == {"const":"lore"} and "kind" in lore["required"]
+    assert not lore["additionalProperties"]
     assert npc["properties"]["actions"]["maxItems"]==256
     assert npc["properties"]["actions"]["items"]["properties"]["rules"]=={"$ref":"#/$defs/rules"}
     assert npc["$defs"]["rules"]==schemas["validate_draft"]["$defs"]["rules"]
@@ -160,8 +164,11 @@ def exercise(env, west, east):
     actions=[action,dict(action,name="Sidestep",cost="reaction",trigger="An ally moves.",
                          frequency=dict(max=1,per="turn"),rules=[conditional]),
              dict(action,name="Signal",cost=0,rules=profile_rules)] + [action]*14
-    assert call('suggest_monster',**monster,actions=actions)['revision']==4
+    skills = [dict(name="Stealth",modifier=7),dict(name="Tidal currents",kind="lore",modifier=9)]
+    assert call('suggest_monster',**monster,skills=[dict(skills[1],kind="other")]) is None
+    assert call('suggest_monster',**monster,actions=actions,skills=skills)['revision']==4
     drafts={e['draft']['kind']:e['draft'] for e in api(west,path,gm)['drafts']}
+    assert drafts['monster']['skills'] == skills
     assert drafts['item']['item_type']=='treasure' and drafts['monster']['actions']==actions
     mid=next(r['id'] for r in call("wizard_status")["drafts"] if r["kind"]=="monster")
     assert call('read_wizard_action',id=mid,index=0,base=4) is None

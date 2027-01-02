@@ -19,6 +19,8 @@ npc = dict(name="Guard 0", type="npc", img="private.webp", system=dict(
     saves={k:dict(value=7) for k in ["reflex","fortitude","will"]},
     spellcasting=dict(rituals=dict(dc=48)),
     skills={"stealth":dict(base=11)}), items=[
+    dict(type="lore",name="Tide Lore",system=dict(mod=dict(value=170))),
+    dict(type="lore",name="<Deity> Lore",system=dict(mod=dict(value=0))),
     dict(type="action",name="Ward",system=dict(actionType=dict(value="reaction"))),
     dict(type="action",name="Step aside",system=dict(actionType=dict(value="free"))),
     dict(type="melee",name="Blade",system=dict(bonus=dict(value=10),damageRolls=dict(
@@ -51,6 +53,8 @@ print("Operator Python projection ms",round(1000*(perf_counter()-start),2))
 print("Operator 20 full entry bytes",len(json.dumps(entries[:20],separators=(",",":")).encode()))
 expected = [entries[0]["draft"],operator(item)["draft"]]
 assert expected[0]["spellcasting"][-1]["dc"] == 48
+assert expected[0]["skills"][-2:] == [dict(name="Tide Lore",kind="lore",modifier=170),
+                                     dict(name="‹Deity› Lore",kind="lore",modifier=0)]
 assert [p["rules"] for p in expected[0]["passives"]] == [p["rules"] for p in profiles]
 live = json.loads(subprocess.check_output(["node",connector/"tests/bench-catalogue.mjs"],
     input=json.dumps(dict(npc=npc,item=item,count=count)),text=True))

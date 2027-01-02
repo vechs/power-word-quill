@@ -30,6 +30,14 @@ Give the copy its own name. Check the attack bonus, damage and traits, then read
 
 Save to the library. Reopen the saved version before using it in an encounter. Keep the collection and status meaningful for other sessions. To reuse a creature elsewhere, [check the destination and permissions](../server/collaboration.md#prepare-a-campaign-draft) before copying it.
 
+### Add a rollable Lore skill
+
+Open **Skills**, add a row and set **Skill type** to **Lore**. Enter a name such as *Harbour Lore* and the base modifier. After saving, look for **Lore** in the GM review. Foundry creates an embedded Lore item on the NPC. **Standard** uses the system skill list. Unknown standard skills remain in GM notes, even when their names end in “Lore”.
+
+New templates identify Lore automatically. For an older saved draft, change the affected rows to **Lore** and save again. Refresh an older server index before making new copies. Both the relay and the active GM’s module must support typed Lore.
+
+The editor preserves unusual printed modifiers up to +200 and labels up to 160 characters for Lore. Check those values before export. A uniquely matched local PF2e template can restore variants and conditional rules. Those extra mechanics stay in Foundry.
+
 ### Check a template before export
 
 In Foundry, check the matched system pack in the GM review. Unchanged abilities can regain their native formatting, buttons and links. A separate trigger or requirement keeps the original body intact. Your own description edits take precedence. A passive consisting entirely of unlabelled Item links may appear blank in PWQ. The GM review identifies links that can be restored while the source pack and its public descriptions are still shared.

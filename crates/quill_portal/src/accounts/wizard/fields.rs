@@ -167,8 +167,9 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
         "trait" => &[("name", "Trait", Text(""))],
         "language" => &[("name", "Language", Text(""))],
         "skill" => &[
+            ("kind", "Skill type", OptionalChoice(&["lore"])),
             ("name", "Skill", Text("")),
-            ("modifier", "Modifier", Number(-10, 60, 0)),
+            ("modifier", "Modifier", Number(-10, 200, 0)),
         ],
         "attack" => &[
             ("name", "Attack name", Text("")),
@@ -344,6 +345,14 @@ impl App {
                                 node.options[0].disabled = true;
                                 node
                             }
+                            OptionalChoice(_) if kind == "skill" && *k == "kind" => select(
+                                &key,
+                                value,
+                                vec![
+                                    (String::new(), "Standard".into()),
+                                    ("lore".into(), "Lore".into()),
+                                ],
+                            ),
                             OptionalChoice(values) => {
                                 let mut choices = options(values);
                                 choices.insert(0, (String::new(), "—".into()));
@@ -444,6 +453,12 @@ impl App {
                         .filter(|v| (*min..=*max).contains(v))
                         .ok_or_else(|| format!("{title} must be from {min} to {max}."))?
                 ),
+                Text(_) if kind == "skill" && row["kind"] == "lore" => {
+                    if raw.is_empty() || raw.chars().count() > 160 {
+                        return Err("Use 1–160 characters for a Lore skill.".into());
+                    }
+                    json!(raw)
+                }
                 Text(_) if raw.is_empty() || raw.chars().count() > 80 => {
                     return Err(format!("Use 1–80 characters for {title}."));
                 }
@@ -463,6 +478,12 @@ impl App {
             } else {
                 row[k] = value;
             }
+        }
+        if kind == "skill"
+            && row["kind"] != "lore"
+            && row["modifier"].as_i64().is_some_and(|v| v > 60)
+        {
+            return Err("Ordinary skill modifiers must be from -10 to 60.".into());
         }
         if row.get("range_increment").is_some() && row.get("range_max").is_some() {
             return Err(

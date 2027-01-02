@@ -963,6 +963,32 @@ fn ten_strikes_share_one_budget_and_keep_independent_damage() {
 }
 
 #[test]
+fn lore_is_explicit_editable_and_independent_of_the_label() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Gate guardian");
+    app.accounts_action("a:wizard-pf:open:skills", "");
+    app.accounts_action("a:wizard-pf:add:skills", "");
+    app.set("wizard-skill-0-name", "Port Lore");
+    app.set("wizard-skill-0-modifier", "170");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-skill-0-kind", "lore");
+    let draft = app.wizard_draft().expect("typed lore");
+    assert_eq!(
+        draft["skills"],
+        json!([{"kind":"lore","name":"Port Lore","modifier":170}])
+    );
+    app.wizard_edit("monster", &draft);
+    assert_eq!(app.wizard_draft().expect("reopen"), draft);
+    app.set("wizard-skill-0-modifier", "9");
+    app.set("wizard-skill-0-kind", "");
+    assert_eq!(
+        app.wizard_draft().expect("ordinary skill")["skills"],
+        json!([{"name":"Port Lore","modifier":9}])
+    );
+}
+
+#[test]
 fn situational_modifiers_defences_and_senses_survive_editing() {
     let mut app = open();
     let data = json!({"name":"Gate guardian","immunities":[{"name":"sleep"}],"resistances":[{"name":"cold","value":6}],"weaknesses":[{"name":"fire","value":2}],"speeds":[{"name":"climb","value":25}],"senses":[{"name":"scent","range":45,"acuity":"imprecise"},{"name":"darkvision","acuity":"precise"}],"skill_modifiers":[{"name":"stealth","modifier":17,"condition":"When in fog"}]});

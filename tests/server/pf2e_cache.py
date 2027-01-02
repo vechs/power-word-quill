@@ -322,7 +322,7 @@ class PackTests(unittest.TestCase):
         self.assertEqual(d["adjustment"], "weak")
         self.assertEqual(d["languages"], ["common"])
         self.assertEqual(d["traits"], ["humanoid"])
-        self.assertEqual(d["skills"], [dict(name="stealth", modifier=5), dict(name="Harbour lore", modifier=9)])
+        self.assertEqual(d["skills"], [dict(name="stealth", modifier=5), dict(name="Harbour lore", modifier=9, kind="lore")])
         self.assertEqual(d["actions"], [dict(name="Call", cost=3, description="Signal.", rules=[rule])])
         self.assertEqual(d["passives"], [dict(name="Lookout", description="")])
         self.assertEqual(d["items"], [dict(name="Sword", description="Sharp.")])

@@ -419,15 +419,23 @@ def frequency(data):
     return dict(max=number(source["max"], 1, 100), per=per)
 
 
+def component_name(doc):
+    if doc["type"] == "lore":
+        # Represent the printed placeholder without sending markup.
+        name = doc["name"]
+        return label("‹Deity› Lore" if name == "<Deity> Lore" else name, 160)
+    return label(doc["name"])
+
+
 def component(doc):
     """Build one allowlisted component. The choice index can also hold names alone."""
     kind, data = doc["type"], doc["system"]
-    row = dict(name=label(doc["name"]))
+    row = dict(name=component_name(doc))
     if kind == "melee":
         row.update(strike(data))
         return "attacks", row
     if kind == "lore":
-        row["modifier"] = number(data["mod"]["value"])
+        row.update(kind="lore", modifier=number(data["mod"]["value"], -10, 200))
         return "skills", row
     if kind == "action":
         action = data["actionType"]["value"]
@@ -764,7 +772,7 @@ def monster_components(doc, draft, omitted, glossary, targets):
         try:
             if item["type"] in ("spellcastingEntry", "spell"):
                 continue
-            name = label(item["name"])
+            name = component_name(item)
         except INVALID:
             continue
         try:

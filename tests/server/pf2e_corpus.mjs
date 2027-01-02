@@ -57,7 +57,8 @@ function world(npc, entry) {
   const d = entry.draft;
   globalThis.CONFIG = {PF2E:{
     creatureTraits:dictionary(d.traits), languages:dictionary(d.languages),
-    skills:dictionary(d.skills), senses:dictionary(d.senses), immunityTypes:dictionary(d.immunities),
+    // Embedded Lore never belongs in CONFIG.PF2E.skills.
+    skills:dictionary(Object.keys(npc.system.skills ?? {})), senses:dictionary(d.senses), immunityTypes:dictionary(d.immunities),
     resistanceTypes:dictionary(d.resistances), weaknessTypes:dictionary(d.weaknesses),
     npcAttackTraits:dictionary([d,...(d.attacks ?? [])].flatMap(a => a.attack_traits ?? []))
   }};
@@ -187,7 +188,28 @@ function compareItems(npc, draft, actor) {
   }
 }
 
+// Start with the original NPC, not the draft. Missing, extra and duplicate
+// entries must fail even if both projections drop the very same item.
+function compareLore(npc, draft, actor) {
+  const source = npc.items.filter(i => i.type === "lore");
+  const actual = actor.items.filter(i => i.type === "lore");
+  const rows = (draft.skills ?? []).filter(s => s.kind === "lore");
+  const label = n => n === "<Deity> Lore" ? "‹Deity› Lore" : n;
+  const key = (name, value) => JSON.stringify([name, value]);
+  const expected = source.map(i => key(label(i.name), i.system.mod.value)).sort();
+  if (source.length) count("checked_lore_npcs");
+  count("checked_lore", source.length);
+  if (!same(expected, rows.map(i => key(i.name, i.modifier)).sort())) count("lost_lore_draft");
+  if (!same(expected, actual.map(i => key(i.name, i.system.mod?.value)).sort())) count("lost_lore_items");
+  // A native Lore can carry an independent slug or conditional modifier.
+  const mechanics = (items, name) => items.map(i => key(name(i.name), [i.system.mod?.value,
+    i.system.slug, i.system.variants, i.system.rules ?? [], i.system.proficient?.value ?? 0,
+    i.system.traits?.otherTags ?? [], i.img])).sort();
+  if (!same(mechanics(source, label), mechanics(actual, n => n))) count("lost_lore_mechanics");
+}
+
 function inspect(npc, draft, actor) {
+  compareLore(npc, draft, actor);
   compareItems(npc,draft,actor);
   const s = npc.system, t = actor.system;
   function check(key, value) { if (!value) count("lost_" + key); }
@@ -273,7 +295,7 @@ for await (const line of createInterface({input:process.stdin})) {
 // A dropped component can otherwise disappear from both sides of a
 // draft-driven comparison. Enforce minimum coverage on the pinned snapshot.
 if (process.env.PWQ_CORPUS_PINNED === "1") {
-  const minimum = {type:54021, rules:10105, rich_text:39099, strike_effects:3237,
+  const minimum = {lore:1842, lore_npcs:1569, type:54021, rules:10105, rich_text:39099, strike_effects:3237,
     spell_text_and_heightening:30534, ritual_dc:252, ritual_spell:620,
     skill_predicate:865, language_details:1426, perception_details:780,
     prepared_order:3903, prepared_state:3903, prepared_parent:3903};

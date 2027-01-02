@@ -124,7 +124,13 @@ pub(super) fn components(kind: &str, schema: &mut Value, label: &Value) {
     let props = &mut schema["properties"];
     props["adjustment"] = json!({"enum":["weak","normal","elite"]});
     props["languages"] = list(label.clone(), MAX_COMPONENTS);
-    props["skills"] = component(json!({"name":label,"modifier":number(-10,60)}));
+    props["skills"] = list(
+        json!({"oneOf":[
+            object(json!({"name":label,"modifier":number(-10,60)})),
+            object(json!({"kind":{"const":"lore"},"name":text(160),"modifier":number(-10,200)}))
+        ]}),
+        MAX_COMPONENTS,
+    );
     props["skill_modifiers"] =
         component(json!({"name":label,"modifier":number(-50,100),"condition":text(160)}));
     props["immunities"] = component(json!({"name":label}));

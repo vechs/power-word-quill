@@ -35,6 +35,8 @@ PWQ_CORPUS_FULL=1 python3 tests/server/pf2e_corpus.py
 
 The first pass builds server templates in scratch storage. The second uses the connector's catalogue parser in a disposable Chrome profile and simulates the paired catalogue replies. Both copy each eligible creature into the editor, reopen it, validate the draft in the server and relay, simulate the GM review and compare the resulting Actor creation payload with its source. The browser also checks that invalid base stats are rejected. The harness substitutes synthetic text only for required action descriptions that were empty in the pack. It counts these cases separately. Unsupported components can still produce warnings.
 
+For Lore, the comparison starts with the source NPC’s embedded items. It checks duplicate counts, names and base modifiers in the reviewed draft and exported Actor, plus the original slugs, variants, rules, proficiency, tags and icons on the Actor. The pinned run expects at least 1,842 Lore items across 1,569 eligible NPCs on each path. Four other NPCs have invalid base statistics and cannot enter the editor.
+
 The **PF2e catalogue round trip** workflow runs on relevant pull requests, weekly and on demand against connector main. Land coordinated connector changes first. The workflow pins the public data revision and uses `PWQ_CORPUS_PINNED=1` to catch missing creatures and drops in the number of mechanics compared. Review the counts and the reasons for exclusions before updating that pin or its coverage thresholds. Do not publish the scratch documents. Keep live GM verification separate for installed module behaviour, persistence and in-game rolls.
 
 ## Check dependency usage

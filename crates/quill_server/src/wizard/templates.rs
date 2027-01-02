@@ -60,6 +60,7 @@ fn choice(kind: &str, row: &Value) -> bool {
     }
     fields.iter().all(|(k, v)| match k.as_str() {
         "name" => true,
+        "kind" if kind == "skills" => v == "lore",
         "frequency" if kind == "actions" => {
             pf2e::mechanics::Frequency::deserialize(v).is_ok_and(|f| f.valid())
         }

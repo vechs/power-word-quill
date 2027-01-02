@@ -213,10 +213,19 @@ impl Feature {
 pub(super) struct Skill {
     name: String,
     modifier: i32,
+    #[serde(default, deserialize_with = "provided")]
+    kind: Option<String>,
 }
 impl Skill {
     pub(super) fn valid(&self) -> bool {
-        plain(&self.name, false) && (-10..=60).contains(&self.modifier)
+        match self.kind.as_deref() {
+            None => plain(&self.name, false) && (-10..=60).contains(&self.modifier),
+            // Keep the printed modifiers of outlier NPCs, without relaxing ordinary skills.
+            Some("lore") => {
+                text(&self.name, false, false, 160) && (-10..=200).contains(&self.modifier)
+            }
+            Some(_) => false,
+        }
     }
 }
 #[derive(Deserialize)]
