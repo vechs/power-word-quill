@@ -253,7 +253,12 @@ impl Plugin {
     }
 }
 
-pub(super) async fn pages(tx: &mut auth::Tx, user: Uuid) -> ApiResult<Presentation> {
+/// Only the settings endpoint supplies an account. For capability discovery
+/// the NULL join excludes preference values and revisions in PostgreSQL.
+pub(super) async fn pages(
+    tx: &mut auth::Tx,
+    preferences_for: Option<Uuid>,
+) -> ApiResult<Presentation> {
     let mut presentation = Presentation::default();
     if !all().iter().any(|p| !p.pages.is_empty()) {
         return Ok(presentation);
@@ -262,7 +267,7 @@ pub(super) async fn pages(tx: &mut auth::Tx, user: Uuid) -> ApiResult<Presentati
     let data:Vec<Row>=sqlx::query_as(
         "SELECT i.id,i.version,s.page,s.revision,s.settings FROM pwq_plugins.installed i LEFT JOIN pwq_plugins.preferences s ON
         i.id=s.plugin AND i.version=s.version AND s.account=$1 WHERE i.enabled AND NOT i.paused")
-        .bind(user).fetch_all(&mut **tx).await?;
+        .bind(preferences_for).fetch_all(&mut **tx).await?;
     for p in all().iter().filter(|p| !p.pages.is_empty()) {
         if !data.iter().any(|r| r.0 == p.id && r.1 == p.version) {
             continue;

@@ -12,7 +12,7 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
     // Native device tokens can discover pages without receiving account
     // allowances or checkout authorisation.
     if user.can_sync_metadata() {
-        let pages = crate::plugins::pages(&mut tx, user.id).await?;
+        let pages = crate::plugins::pages(&mut tx, Some(user.id)).await?;
         if pages.billing() {
             row["managed_billing"] = json!(true);
         }

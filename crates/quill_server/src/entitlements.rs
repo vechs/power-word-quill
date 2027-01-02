@@ -264,7 +264,7 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
     } else {
         ("self_hosted", SelfHosted::account(&mut tx, user.id).await?)
     };
-    let pages = plugins::pages(&mut tx, user.id).await?;
+    let pages = plugins::pages(&mut tx, None).await?;
     if policy() && pages.billing() && !plugins::payment_session(&mut tx, &user).await? {
         account.billing.portal = false;
         for plan in &mut account.billing.plans {

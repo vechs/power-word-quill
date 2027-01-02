@@ -149,6 +149,10 @@ installed:
             api(a, path, token, {**settings, "version":"2.0.0"}, status=409)
             assert api(a, path, token, settings)["saved"]
             api(a, path, token, settings, status=409)
+            advertised = api(a, "/capabilities", token)["plugins"][0]["pages"][0]
+            assert "values" not in advertised and advertised["revision"] == 0
+            saved = api(a, "/account/settings", token)["plugins"][0]["pages"][0]
+            assert saved["values"] == settings["values"] and saved["revision"] == 1
             for plugin_id,expected in (("cleanup","Hello"),("example","  HELLO  ")):
                 value = api(a,"/plugins/"+plugin_id+"/transform",token,dict(input="  Hello  ",version="1.0.0"))
                 assert value == dict(output=expected)
