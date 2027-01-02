@@ -1,6 +1,35 @@
 //! Closed presentation vocabulary for account plugins. Hosts bind fields to
 //! local input handles. No HTML, endpoint, command or executable comes from a page.
-use crate::Glyph;
+mod schema;
+use crate::{Glyph, usage::AccountUsage};
+pub use schema::Binding as Section;
+
+impl Section {
+    /// Stable position in the account projection, independent of page order.
+    pub fn metric_index(self) -> Option<usize> {
+        match self {
+            Self::Storage => Some(0),
+            Self::Campaigns => Some(1),
+            Self::Intelligence => Some(2),
+            Self::Budget => Some(3),
+            _ => None,
+        }
+    }
+}
+
+fn glyph(name: &str) -> Option<Glyph> {
+    if !schema::icon(name) {
+        return None;
+    }
+    match name {
+        "spark" => Some(Glyph::Spark),
+        "credit-card" => Some(Glyph::Cloud),
+        "receipt" => Some(Glyph::Checklist),
+        "book" => Some(Glyph::Book),
+        _ => None,
+    }
+}
+
 use serde_json::{Value, json};
 
 /// Safe controls understood by every account editor.
@@ -35,6 +64,8 @@ pub enum Component {
     Form,
     /// Existing account plan and usage view.
     Plan,
+    /// Current campaign, read-only apart from host navigation.
+    Dashboard,
 }
 
 /// An approved display contribution. The server still authorises each write.
@@ -56,6 +87,11 @@ pub struct Page {
     pub icon: Glyph,
     /// Ordered editable fields.
     pub controls: Vec<Control>,
+    /// Short navigation label, when supplied.
+    pub tab: Option<String>,
+    /// Validated bindings in declared order.
+    pub sections: Vec<Section>,
+    descriptions: Vec<schema::Section>,
 }
 
 impl std::fmt::Debug for Control {
@@ -142,22 +178,101 @@ impl Control {
 }
 
 impl Page {
-    fn parse(plugin: &Value, item: &Value) -> Option<Self> {
-        if item["location"] != "account" {
+    /// Whether this occupies the unique account subscription slot.
+    pub fn is_plan(&self) -> bool {
+        self.component == Component::Plan
+    }
+
+    fn description(&self, section: Section) -> Option<&schema::Section> {
+        self.descriptions
+            .get(self.sections.iter().position(|v| *v == section)?)
+    }
+
+    /// Optional publisher-provided plain text, with host fallback.
+    pub fn section_title(&self, section: Section) -> Option<&str> {
+        self.description(section)?.title.as_deref()
+    }
+
+    /// Optional icon from the bundled catalogue.
+    pub fn section_icon(&self, section: Section) -> Option<Glyph> {
+        glyph(self.description(section)?.icon.as_deref()?)
+    }
+
+    /// Omitted meters and their auxiliary details stay hidden on every host.
+    pub fn project_usage(&self, data: &Value) -> AccountUsage {
+        let mut usage = AccountUsage::project(data);
+        let mut metrics = usage.metrics.into_iter().map(Some).collect::<Vec<_>>();
+        usage.metrics = self
+            .sections
+            .iter()
+            .filter_map(|s| metrics.get_mut(s.metric_index()?)?.take())
+            .collect();
+        if !self.sections.contains(&Section::Storage) {
+            usage.breakdown.clear();
+        }
+        if !self.sections.contains(&Section::Intelligence)
+            && !self.sections.contains(&Section::Budget)
+        {
+            usage.resets_at = None;
+        }
+        usage
+    }
+
+    fn parse(plugin: &Value, item: &Value, location: &str) -> Option<Self> {
+        if item["location"] != location {
             return None;
         }
+        let account = location == "account";
+        let mut descriptions = Vec::new();
+        let mut sections = Vec::new();
         let component = match item["component"].as_str()? {
-            "form" => Component::Form,
+            "form" if account => Component::Form,
             "information" => Component::Information,
-            "plan-comparison" | "subscription-manager" => Component::Plan,
+            "dashboard" => {
+                let raw = item["sections"].as_array().filter(|v| v.len() <= 12)?;
+                descriptions = raw
+                    .iter()
+                    .map(|s| serde_json::from_value(s.clone()))
+                    .collect::<Result<_, _>>()
+                    .ok()?;
+                if !schema::dashboard(location, account, &descriptions) {
+                    return None;
+                }
+                sections = descriptions
+                    .iter()
+                    .map(schema::binding)
+                    .collect::<Option<_>>()?;
+                if account {
+                    Component::Plan
+                } else {
+                    Component::Dashboard
+                }
+            }
+            "plan-comparison" | "subscription-manager" if account => {
+                sections = vec![
+                    Section::Summary,
+                    Section::Storage,
+                    Section::Campaigns,
+                    Section::Intelligence,
+                    Section::Budget,
+                    Section::Offers,
+                    Section::Manage,
+                    Section::Compare,
+                ];
+                Component::Plan
+            }
             _ => return None,
         };
-        let icon = match item["icon"].as_str().unwrap_or("book") {
-            "spark" => Glyph::Spark,
-            "credit-card" => Glyph::Cloud,
-            "receipt" => Glyph::Checklist,
-            "book" => Glyph::Book,
-            _ => return None,
+        let icon = glyph(item["icon"].as_str().unwrap_or("book"))?;
+        let tab = if item["tab"].is_null() {
+            None
+        } else {
+            Some(
+                item["tab"]
+                    .as_str()
+                    .filter(|t| schema::label(t, 32))?
+                    .to_owned(),
+            )
         };
         let text = item["text"].as_str().unwrap_or_default();
         if !safe(text, 512) {
@@ -184,6 +299,9 @@ impl Page {
             id: identifier(&item["id"])?.into(),
             version: label(&plugin["version"])?.into(),
             revision,
+            tab,
+            sections,
+            descriptions,
             publisher: label(&plugin["name"])?.into(),
             title: label(&item["title"])?.into(),
             component,
@@ -245,10 +363,37 @@ impl Page {
 /// Project a server's optional plugins array. Skip unsupported contributions
 /// independently so an upgrade cannot hide unrelated settings.
 pub fn account_pages(plugins: &Value) -> Vec<Page> {
+    pages_at(plugins, "account")
+}
+
+/// Campaign pages operate only on the host's current authorised selection.
+pub fn campaign_pages(plugins: &Value) -> Vec<Page> {
+    pages_at(plugins, "campaign")
+}
+
+/// A supplied inventory is authoritative, even when empty. Older managed
+/// servers without an inventory retain a single compatibility contribution.
+pub fn plan_page(plugins: &Value, managed_billing: bool) -> Option<Page> {
+    if !managed_billing {
+        return None;
+    }
+    if plugins.is_null() {
+        return Page::parse(
+            &json!({"id":"builtin","name":"PWQ","version":"1"}),
+            &json!({"id":"plans","title":"Plan and usage","tab":"Plan","icon":"credit-card","component":"plan-comparison","location":"account"}),
+            "account",
+        );
+    }
+    let mut plans = account_pages(plugins).into_iter().filter(Page::is_plan);
+    let page = plans.next()?;
+    plans.next().is_none().then_some(page)
+}
+
+fn pages_at(plugins: &Value, location: &str) -> Vec<Page> {
     let mut pages = Vec::new();
     for plugin in plugins.as_array().into_iter().flatten().take(32) {
         for item in plugin["pages"].as_array().into_iter().flatten().take(16) {
-            if let Some(page) = Page::parse(plugin, item)
+            if let Some(page) = Page::parse(plugin, item, location)
                 && !pages
                     .iter()
                     .any(|p: &Page| p.id == page.id && p.plugin == page.plugin)
