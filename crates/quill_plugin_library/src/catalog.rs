@@ -1,5 +1,5 @@
 use super::Error;
-use quill_design::plugins::{Page, account_pages, valid_local_page};
+use quill_design::plugins::{Page, account_pages, expand_pages, valid_local_page};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -42,12 +42,6 @@ pub(crate) struct Package {
     pub official: bool,
     sha256: String,
     manifest: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Manifest {
-    pages: Vec<Value>,
 }
 
 impl Catalog {
@@ -190,8 +184,14 @@ impl Package {
         revision: u64,
         settings: &BTreeMap<String, Value>,
     ) -> Result<Vec<Page>, Error> {
-        let Manifest { mut pages } =
-            serde_json::from_str(&self.manifest).map_err(|_| Error::Invalid)?;
+        let mut ui: Value = serde_json::from_str(&self.manifest).map_err(|_| Error::Invalid)?;
+        ui.sort_all_objects();
+        // Canonical UTF-8 rejects duplicate keys and prevents alternate payloads
+        // from being silently discarded by the JSON decoder.
+        if serde_json::to_string(&ui).map_err(|_| Error::Invalid)? != self.manifest {
+            return Err(Error::Invalid);
+        }
+        let mut pages = expand_pages(&ui).ok_or(Error::Invalid)?;
         if !(1..=8).contains(&pages.len()) || !pages.iter().all(valid_local_page) {
             return Err(Error::Invalid);
         }
