@@ -178,6 +178,14 @@ impl Control {
 }
 
 impl Page {
+    /// Return only the current plan label for this exact dashboard.
+    pub fn plan_tier<'a>(&self, data: &'a Value) -> Option<&'a str> {
+        if account_plan(data).as_ref() != Some(self) {
+            return None;
+        }
+        data["tier"].as_str()
+    }
+
     /// Whether this occupies the unique account subscription slot.
     pub fn is_plan(&self) -> bool {
         self.component == Component::Plan
@@ -371,6 +379,26 @@ pub fn campaign_pages(plugins: &Value) -> Vec<Page> {
     pages_at(plugins, "campaign")
 }
 
+/// Validate an offer or current tier handle before dispatch.
+pub fn tier_id(name: &str) -> bool {
+    name.len() <= 32
+        && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+/// Resolve a subscription slot against the current capabilities snapshot.
+pub fn account_plan(data: &Value) -> Option<Page> {
+    plan_page(
+        &data["plugins"],
+        data["version"] == 1
+            && data["deployment"] == "managed"
+            && data["capabilities"]["billing"] == true
+            && data["tier"].as_str().is_some_and(tier_id),
+    )
+}
+
 /// A supplied inventory is authoritative, even when empty. Older managed
 /// servers without an inventory retain a single compatibility contribution.
 pub fn plan_page(plugins: &Value, managed_billing: bool) -> Option<Page> {
@@ -391,7 +419,7 @@ pub fn plan_page(plugins: &Value, managed_billing: bool) -> Option<Page> {
 
 fn pages_at(plugins: &Value, location: &str) -> Vec<Page> {
     let mut pages = Vec::new();
-    for plugin in plugins.as_array().into_iter().flatten().take(32) {
+    for plugin in plugins.as_array().into_iter().flatten().take(33) {
         for item in plugin["pages"].as_array().into_iter().flatten().take(16) {
             if let Some(page) = Page::parse(plugin, item, location)
                 && !pages
