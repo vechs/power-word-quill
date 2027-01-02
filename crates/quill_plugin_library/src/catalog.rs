@@ -82,8 +82,21 @@ fn digest(manifest: &str) -> String {
         })
 }
 
+// The catalogue has no binary or data-URL fields. Flag opaque encodings for
+// editorial review even though host controls only ever draw these as plain text.
+// This applies to provider copy, never the user's saved form values.
+fn display_copy(value: &str) -> bool {
+    !value.to_ascii_lowercase().contains(";base64,")
+        && !value
+            .split(|c: char| {
+                !c.is_ascii_alphanumeric() && !matches!(c, '+' | '/' | '=' | '-' | '_')
+            })
+            .any(|part| part.len() >= 128)
+}
+
 fn plain(label: &str, max: usize) -> bool {
-    !label.trim().is_empty()
+    display_copy(label)
+        && !label.trim().is_empty()
         && label.chars().count() <= max
         && !label
             .chars()
@@ -101,6 +114,7 @@ impl Package {
             || !plain(&self.name, 64)
             || !self.version()?.build.is_empty()
             || self.manifest.len() > 32 * 1024
+            || !display_copy(&self.manifest)
             || digest(&self.manifest) != self.sha256
         {
             return Err(Error::Invalid);

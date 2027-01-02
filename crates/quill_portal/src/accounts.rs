@@ -1,19 +1,19 @@
 //! Account screens and workspace state. No DOM or credential storage dependency.
 use super::*;
 mod billing;
-mod dashboards;
 mod bridge;
+mod dashboards;
 mod grants;
 mod handoffs;
 mod library;
 mod licenses;
 mod manage;
 mod plugins;
-mod surfaces;
 mod policy;
 pub(crate) mod preferences;
 mod relay;
 mod router;
+mod surfaces;
 mod wizard;
 mod workspace;
 use policy::*;

@@ -189,6 +189,8 @@ fn package_integrity_is_not_a_substitute_for_validation() -> Test {
     }
     for extra in [
         json!({"command":"unexpected"}),
+        json!({"text":"data:application/octet-stream;base64,AAEC"}),
+        json!({"text":"A".repeat(128)}),
         json!({"values":{"goal":"preset"}}),
         json!({"revision":2}),
         json!({"location":"campaign"}),

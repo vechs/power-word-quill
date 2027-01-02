@@ -14,7 +14,7 @@ Local settings belong to this app installation and may be visible to another per
 
 ## Submit a plugin
 
-The catalogue currently accepts declarative pages. Start with one object from `plugins/library/packages.json` in the source repository. Give it a unique lowercase ID, publisher, version, short description and one to eight account pages. Use plain information or a form with text, toggle and select fields. Keep the entire UI definition within 32 KiB. Built-in icons are selected by name. See [reusable components](../server/plugins.md#reuse-a-component).
+The catalogue currently accepts declarative pages. Start with one object from `plugins/library/packages.json` in the source repository. Give it a unique lowercase ID, publisher, version, short description and one to eight account pages. Use plain information or a form with text, toggle and select fields. Keep the entire UI definition within 32 KiB. Omit inline base64 data and long opaque encoded strings. Catalogue text rejects runs of 128 or more base64 or URL-safe base64 characters. Built-in icons are selected by name. See [reusable components](../server/plugins.md#reuse-a-component).
 
 Submit the source as a pull request with `official` set to `false`. Include the expected form behaviour, authorship and a synthetic preview. The project verifies publisher attribution during review. The **Official** badge is reserved for PWQ. Do not commit image layers, binaries or archives.
 
@@ -38,4 +38,4 @@ python3 -B plugins/library/test_oci.py target/debug/check-library
 cargo test --locked -p quill_plugin_library
 ```
 
-The documentation build publishes a static page and `plugins/index.json`. Each refresh and install validates the catalogue. Keep IDs and publishers stable and increase the version when the manifest changes. Users can keep their previous version installed.
+The documentation build publishes a static page and `plugins/index.json`. The native build validates the bundled catalogue before embedding it. Each refresh and install validates the catalogue again. Keep IDs and publishers stable and increase the version when the manifest changes. Users can keep their previous version installed.
