@@ -143,7 +143,7 @@ impl Reader {
         state.notice = None;
         let id = &entry.id;
         let result = match action {
-            LibraryAction::Open(page) => return self.open_device_plugin(page),
+            LibraryAction::Open(page) => return self.open_device_plugin(*page),
             LibraryAction::Install => lib.install(id),
             LibraryAction::Enable(enabled) => lib.set_enabled(id, enabled),
             LibraryAction::Confirm => {

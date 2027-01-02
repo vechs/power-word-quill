@@ -145,7 +145,7 @@ impl Desktop {
         }
         let id = &entry.id;
         let result = match action {
-            LibraryAction::Open(page) => return self.open_device_plugin(page, cx),
+            LibraryAction::Open(page) => return self.open_device_plugin(*page, cx),
             LibraryAction::Install => lib.install(id),
             LibraryAction::Enable(enable) => lib.set_enabled(id, enable),
             LibraryAction::Confirm => {

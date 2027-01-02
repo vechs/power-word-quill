@@ -401,11 +401,11 @@ pub enum LibraryAction {
     /// Remove this package and its local settings.
     Remove,
     /// Present one of the current enabled pages.
-    Open(Page),
+    Open(Box<Page>),
 }
 
 /// Shared native card with inert content supplied by the device.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct LibraryCard<'a> {
     /// Index within this rendering.
     pub index: usize,
@@ -508,7 +508,7 @@ impl Controls {
             ))
             .child(button("plugin-remove", "Remove", LibraryAction::Confirm));
         body.children(card.pages.iter().enumerate().map(|(i, page)| {
-            let request = LibraryAction::Open(page.clone());
+            let request = LibraryAction::Open(Box::new(page.clone()));
             let action = std::rc::Rc::clone(&action);
             self.control(SharedString::from(format!("plugin-launch-{index}-{i}")))
                 .flex()
