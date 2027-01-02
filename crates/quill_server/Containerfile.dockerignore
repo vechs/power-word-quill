@@ -2,6 +2,7 @@
 !crates/quill_design/src/library_path.rs
 !crates/quill_design/src/pf2e.rs
 !crates/quill_design/src/preferences.rs
+!crates/quill_design/src/plugins/schema.rs
 !crates/quill_sync/src/knowledge/date.rs
 !crates/quill_core/src/speaker_replica.rs
 !crates/quill_server/Cargo.toml

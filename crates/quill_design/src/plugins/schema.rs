@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A single declared dashboard section, prior to validation.
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Section {
     /// Host component type.

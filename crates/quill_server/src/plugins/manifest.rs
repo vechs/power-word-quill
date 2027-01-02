@@ -7,6 +7,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "../../../quill_design/src/plugins/schema.rs"]
+mod schema;
+use schema::label;
+
 type Check<T> = Result<T, &'static str>;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -92,6 +96,10 @@ pub(super) struct Page {
     component: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<schema::Section>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     controls: Vec<Control>,
 }
@@ -107,9 +115,6 @@ struct Control {
     options: Vec<String>,
 }
 
-fn label(s: &str, max: usize) -> bool {
-    !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
-}
 fn slug(s: &str) -> bool {
     (1..=48).contains(&s.len())
         && s.bytes()
@@ -121,17 +126,21 @@ fn unique<'a>(it: impl Iterator<Item = &'a str>) -> bool {
 }
 impl Page {
     fn valid(&self, billing: bool) -> bool {
-        self.location == "account"
+        matches!(self.location.as_str(), "account" | "campaign")
             && slug(&self.id)
             && label(&self.title, 64)
-            && matches!(
-                self.icon.as_str(),
-                "book" | "spark" | "credit-card" | "receipt"
-            )
+            && schema::icon(&self.icon)
+            && self.tab.as_ref().is_none_or(|s| label(s, 32))
+            && (self.component == "dashboard" || self.sections.is_empty())
             && self.text.as_ref().is_none_or(|s| label(s, 512))
             && match self.component.as_str() {
+                "dashboard" => {
+                    self.controls.is_empty()
+                        && schema::dashboard(&self.location, billing, &self.sections)
+                }
                 "form" => {
-                    (1..=8).contains(&self.controls.len())
+                    self.location == "account"
+                        && (1..=8).contains(&self.controls.len())
                         && unique(self.controls.iter().map(|v| v.key.as_str()))
                         && self.controls.iter().all(|c| {
                             slug(&c.key)
@@ -148,7 +157,9 @@ impl Page {
                         })
                 }
                 "information" => self.controls.is_empty() && self.text.is_some(),
-                "plan-comparison" | "subscription-manager" => billing && self.controls.is_empty(),
+                "plan-comparison" | "subscription-manager" => {
+                    billing && self.location == "account" && self.controls.is_empty()
+                }
                 _ => false,
             }
     }
@@ -383,4 +394,52 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
         return Err("Combined plugin pages exceed client limits");
     }
     Ok(plugins)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid(page: Value, billing: bool) -> bool {
+        serde_json::from_value::<Page>(page).is_ok_and(|p| p.valid(billing))
+    }
+
+    #[test]
+    fn dashboards_are_strictly_scoped_and_bound() {
+        let mut page = json!({
+            "id":"status", "location":"account", "component":"dashboard",
+            "icon":"credit-card", "title":"Usage", "tab":"Plans",
+            "sections":[{"component":"summary-card","source":"account.subscription"}]
+        });
+        assert!(valid(page.clone(), true));
+        assert!(!valid(page.clone(), false));
+        for sections in [
+            json!([]),
+            json!([{"component":"summary-card","source":"account.subscription","url":"https://example.invalid"}]),
+            json!([{"component":"action","action":"billing.compare"}]),
+            json!([{"component":"action","action":"billing.manage","source":"account.subscription"}]),
+            json!([{"component":"action","action":"billing.manage","icon":"other"}]),
+            json!([{"component":"action","action":"billing.manage","title":"\u{202E}Here"}]),
+            json!([{"component":"action","action":"billing.manage"},{"component":"action","action":"billing.manage"}]),
+            json!([{"component":"action","action":"billing.checkout"}]),
+            json!([{"component":"usage-meter","source":"account.storage","format":"currency"}]),
+            json!([{"component":"usage-meter","source":"account.unknown","format":"count"}]),
+            json!([{"component":"usage-meter","source":"campaign.sessions","format":"count"}]),
+        ] {
+            page["sections"] = sections;
+            assert!(!valid(page.clone(), true));
+        }
+        page["location"] = json!("campaign");
+        assert!(valid(page.clone(), false));
+        page["sections"] = json!([{"component":"action","action":"billing.manage"}]);
+        assert!(!valid(page.clone(), true));
+        page["component"] = json!("information");
+        page["text"] = json!("Plain text");
+        assert!(!valid(page.clone(), true));
+        page["sections"] = json!([]);
+        assert!(valid(page.clone(), false));
+        page["component"] = json!("form");
+        page["controls"] = json!([{"key":"yes","type":"toggle","label":"Enable"}]);
+        assert!(!valid(page, true));
+    }
 }
