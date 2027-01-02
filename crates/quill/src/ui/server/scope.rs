@@ -1232,3 +1232,51 @@ mod tests {
         assert!(!allowed(&draft));
     }
 }
+
+// A local diagnostic snapshot for the manual. No client, credentials or server I/O.
+#[cfg(pwq_knowledge_capture)]
+impl Desktop {
+    pub(in crate::ui) fn capture_sync_status(&mut self, cx: &mut Context<Self>) {
+        let campaign = self.active.expect("demo campaign");
+        let link = &mut self.server.current;
+        link.profile = Some(Profile {
+            url: "https://table.example.org/game".into(),
+            workspace: Workspace {
+                id: Uuid::new_v4(),
+                name: "Lantern Coast".into(),
+                role: "owner".into(),
+                user_id: None,
+                username: "robin".into(),
+                campaign_id: Some(campaign),
+                owned_campaigns: vec![campaign],
+                departed_campaigns: vec![],
+                campaign_roles: Default::default(),
+            },
+            campaign,
+            root: self.settings.root.clone(),
+            recordings: false,
+            scope: Scope {
+                metadata: true,
+                ..Scope::default()
+            },
+        });
+        link.outbox = Some(Snapshot {
+            sessions: vec!["The Silent Beacon · 1 / 1".into()],
+            checks: [
+                ("Campaign members", SyncState::Confirmed),
+                ("Actors", SyncState::Review),
+                ("Chapters", SyncState::Pending),
+            ]
+            .into_iter()
+            .map(|(name, state)| Check {
+                name,
+                state,
+                revision: None,
+                target: None,
+            })
+            .collect(),
+            recovery: String::new(),
+        });
+        self.open_settings_form(SettingsPage::Devices, cx);
+    }
+}

@@ -34,10 +34,19 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             }
         }
         let wizard_only = std::env::var_os("PWQ_CAPTURE_WIZARD_ONLY").is_some();
+        let tour = std::env::var_os("PWQ_CAPTURE_TOUR").is_some();
         for (name, page) in std::iter::once(("Sessions", None))
             .chain([
                 ("References", None),
                 ("Highlights", None),
+                ("Classification", None),
+                ("Highlight-sort", None),
+                ("Edit", None),
+                ("Timing", None),
+                ("Storage", None),
+                ("Room", None),
+                ("Assistant", None),
+                ("Sync", None),
                 ("Actors", None),
                 ("Curate", None),
                 ("Review", None),
@@ -101,6 +110,23 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             {
                 continue;
             }
+            let detail = matches!(
+                name,
+                "Classification"
+                    | "Highlight-sort"
+                    | "Edit"
+                    | "Timing"
+                    | "Storage"
+                    | "Assistant"
+                    | "Room"
+                    | "Sync"
+            );
+            if tour && name == "Actors" {
+                break;
+            }
+            if !tour && detail {
+                continue;
+            }
             let mut list = None;
             if let Some(tab) = page {
                 weak.update(cx, |v, cx| {
@@ -148,6 +174,55 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                     cx.notify();
                 })
                 .expect("session inspector");
+            } else if detail {
+                weak.update_in(cx, |v, window, cx| {
+                    let line = v
+                        .transcript
+                        .as_ref()
+                        .and_then(|d| {
+                            d.lines
+                                .iter()
+                                .find(|l| l.speaker == "Alex" && l.foundry.is_none())
+                        })
+                        .expect("Mara’s question");
+                    let (id, session) = (line.id, line.session);
+                    v.menu = None;
+                    v.dialog = None;
+                    match name {
+                        "Room" => v.open_room(cx),
+                        "Sync" => {
+                            v.toggle_assistant(window, cx);
+                            v.capture_sync_status(cx);
+                        }
+                        "Edit" => v.open_edit(id, window, cx),
+                        "Timing" => v.open_statistics(session, cx),
+                        "Storage" => v.open_storage(cx),
+                        "Assistant" => {
+                            v.nav.tools = false;
+                            v.toggle_assistant(window, cx);
+                        }
+                        _ => {
+                            // Anchor in the fixed 1360 × 850 synthetic window. Moving the
+                            // real cursor over a row would activate its insertion preview.
+                            let (menu, x, y) = if name == "Highlight-sort" {
+                                (Menu::HighlightSort, 1180., 190.)
+                            } else {
+                                (Menu::LineTag(id), 825., 510.)
+                            };
+                            v.open_picker(
+                                menu,
+                                gpui::Bounds::new(
+                                    gpui::point(px(x), px(y)),
+                                    gpui::size(px(90.), px(22.)),
+                                ),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                    cx.notify();
+                })
+                .expect("demo detail");
             } else if name == "Notebook-empty" {
                 weak.update(cx, |v, cx| {
                     v.dialog = None;
