@@ -83,8 +83,16 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Campaign", None),
                 ("Spellings", None),
                 ("Identities", None),
+                ("Device-library", None),
+                ("Device-workspace", None),
+                ("Device-modal", None),
             ])
         {
+            if name.starts_with("Device-")
+                != std::env::var_os("PWQ_CAPTURE_DEVICE_PLUGINS").is_some()
+            {
+                continue;
+            }
             if wizard_only
                 && !matches!(
                     name,
@@ -177,6 +185,11 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             ) {
                 weak.update(cx, |v, cx| v.capture_wizard(name, cx))
                     .expect("campaign wizard");
+            } else if name.starts_with("Device-") {
+                weak.update(cx, |v, cx| {
+                    v.capture_device_plugin(name, _folder.path(), cx)
+                })
+                .expect("local plugin");
             } else if name == "Plugin" {
                 weak.update(cx, |v, cx| v.capture_plugin(cx))
                     .expect("account plugin");

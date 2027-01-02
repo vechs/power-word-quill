@@ -12,9 +12,12 @@ pub(in crate::ui) struct DevicePlugins {
 }
 
 impl DevicePlugins {
-    pub(in crate::ui) fn open() -> Self {
-        let library = Settings::path()
+    pub(in crate::ui) fn open(active: bool) -> Self {
+        let library = active
+            .then(Settings::path)
+            .transpose()
             .ok()
+            .flatten()
             .and_then(|p| DeviceLibrary::open(&p.with_file_name("plugins")).ok());
         let pages = library
             .as_ref()
@@ -356,5 +359,38 @@ impl Desktop {
                 )
             }));
         (title, panel, None)
+    }
+}
+
+#[cfg(pwq_knowledge_capture)]
+impl Desktop {
+    pub(in crate::ui) fn capture_device_plugin(
+        &mut self,
+        name: &str,
+        root: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        self.demo_host = None;
+        self.dialog = None;
+        self.go_to(crate::ui::Workspace::Sessions, cx);
+        self.plugins.library = Some(
+            DeviceLibrary::open(&root.join("device-plugin-fixture")).expect("synthetic library"),
+        );
+        let lib = self.plugins.library.as_mut().expect("temporary library");
+        let (id, slot) = match name {
+            "Device-library" => return self.device_plugin_library(cx),
+            "Device-workspace" => ("table-checklist", Slot::Navbar),
+            _ => ("story-prompts", Slot::Knowledge),
+        };
+        lib.install(id).expect("test installation");
+        self.plugins.pages = lib.pages();
+        if slot == Slot::Knowledge {
+            self.go_to(crate::ui::Workspace::Knowledge, cx);
+        }
+        let page = self
+            .device_pages(slot)
+            .pop()
+            .expect("visible synthetic page");
+        self.open_device_plugin(page, cx);
     }
 }
