@@ -371,4 +371,52 @@ mod tests {
         assert!(reader.appearance.base.is_none());
         std::fs::remove_dir_all(&dir).expect("synthetic cleanup");
     }
+
+    #[test]
+    fn leaving_settings_disarms_pending_server_shortcuts() {
+        let mut reader = Reader::new(Preferences::default());
+        reader.goto(Page::Settings);
+        reader.appearance.shortcut = Some((Slot::Navbar, "plugins/account/pages/usage".into()));
+        assert!(reader.back());
+        assert!(reader.appearance.shortcut.is_none());
+        reader.open_server_shortcut(Slot::Navbar, "plugins/account/pages/usage");
+        assert!(reader.appearance.plugin.is_none());
+    }
+
+    #[test]
+    fn inactive_plugins_cannot_be_reopened_from_a_stale_shortcut() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut reader = Reader::new(Preferences::default());
+        reader.device_plugins = DevicePlugins::open(&dir);
+        let selected = |reader: &Reader| {
+            reader
+                .device_plugins
+                .library
+                .as_ref()
+                .expect("sample library")
+                .entries()
+                .into_iter()
+                .find(|entry| entry.id == "story-prompts")
+                .expect("sample modal")
+        };
+        reader.goto(Page::Plugins);
+        reader.device_library_action(&selected(&reader), LibraryAction::Install);
+        let page = reader.device_plugins.pages[0].clone();
+        assert!(page.contributes(Slot::Knowledge));
+        reader.goto(Page::Knowledge);
+        reader.open_device_plugin(page.clone());
+        assert!(reader.device_plugins.editor.is_some());
+        assert!(reader.back());
+        assert_eq!(reader.page, Page::Knowledge);
+        reader.goto(Page::Plugins);
+        reader.device_library_action(&selected(&reader), LibraryAction::Enable(false));
+        reader.open_device_plugin(page);
+        assert!(reader.device_plugins.editor.is_none());
+        reader.device_library_action(&selected(&reader), LibraryAction::Remove);
+        assert!(selected(&reader).installed.is_some());
+        reader.device_library_action(&selected(&reader), LibraryAction::Confirm);
+        reader.device_library_action(&selected(&reader), LibraryAction::Remove);
+        assert!(selected(&reader).installed.is_none());
+        std::fs::remove_dir_all(&dir).expect("synthetic cleanup");
+    }
 }
