@@ -223,12 +223,18 @@ impl Page {
     }
 }
 fn file(path: &Path, limit: u64) -> Check<Vec<u8>> {
+    // Operator-supplied registry and credential paths may be projected ConfigMap
+    // or Secret symlinks. Package paths have already been confined by child().
     if !path.is_file() {
         return Err("Expected a plugin file");
     }
+    let f = std::fs::File::open(path).map_err(|_| "Cannot read plugin file")?;
+    if !f.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Err("Expected a plugin file");
+    }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
+    f.take(limit + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| "Cannot read plugin file")?;
     if bytes.len() as u64 > limit {
         return Err("Plugin file too large");
@@ -236,17 +242,35 @@ fn file(path: &Path, limit: u64) -> Check<Vec<u8>> {
     Ok(bytes)
 }
 fn child(root: &Path, p: &Path) -> Check<PathBuf> {
+    // Resolve an in-tree ..data link, but never allow traversal in a supplied
+    // relative name or a symlink target outside the approved directory.
+    if p.components().any(|part| {
+        !matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    }) {
+        return Err("Plugin path outside allowed directory");
+    }
     let path = root
         .join(p)
         .canonicalize()
         .map_err(|_| "Missing plugin file")?;
-    if p.is_absolute() || !path.starts_with(root) {
+    if !path.starts_with(root) {
         return Err("Plugin path outside allowed directory");
     }
     Ok(path)
 }
 fn decode<T: serde::de::DeserializeOwned>(path: &Path) -> Check<T> {
-    serde_yaml_ng::from_slice(&file(path, 128 * 1024)?).map_err(|_| "Invalid plugin YAML")
+    let bytes = file(path, 128 * 1024)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| "Expected UTF-8 plugin YAML")?;
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
+    {
+        return Err("Unexpected control character in plugin YAML");
+    }
+    serde_yaml_ng::from_str(text).map_err(|_| "Invalid plugin YAML")
 }
 fn service(connection: &Connection) -> Check<Service> {
     let url =
@@ -390,6 +414,11 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
                     &child(path.parent().ok_or("Invalid plugin path")?, &module)?,
                     2 * 1024 * 1024,
                 )?;
+                // This runtime accepts binary core modules only. Keep validation
+                // and the import checks in the guest compiler as a second step.
+                if !bytes.starts_with(b"\0asm\x01\0\0\0") {
+                    return Err("Expected a binary WebAssembly plugin module");
+                }
                 wasm = Some(guest::compile(&bytes).map_err(|_| "Invalid WASI component")?);
             }
             ("declarative", None, None)

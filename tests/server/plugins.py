@@ -115,13 +115,55 @@ installed:
     manifest: cleanup/plugin.yaml
     grants: [input.transform]
 """
+    def rejected(reason=b"plugin"):
+        run = subprocess.run(["quill_server", "--check-config"], env=env, capture_output=True)
+        assert run.returncode and key.encode() not in run.stderr and reason in run.stderr.lower(), run.stderr
+
     for bad in [config.replace("campaigns.metadata.read, ", ""), config.replace("service.yaml", "../token"),
-                config.replace("id: reading", "id: cleanup"),config.replace("id: reading", "id: different")]:
+                config.replace("id: reading", "id: cleanup"), config.replace("id: reading", "id: different")]:
         registry.write_text(bad)
-        run = subprocess.run(["quill_server","--check-config"], env=env,capture_output=True)
-        assert run.returncode and key.encode() not in run.stderr and b"plugin" in run.stderr.lower(), run.stderr
+        rejected()
+
+    for suffix in [b"\xff", b"\0", b"\x1f", b"\x7f", "\u0085".encode()]:
+        registry.write_bytes(config.encode() + b"# " + suffix)
+        rejected(b"plugin yaml")
     registry.write_text(config)
-    subprocess.run(["quill_server","--check-config"], env=env,check=True)
+    service = plugin/"service.yaml"
+    original = service.read_bytes()
+    service.write_bytes(original + b"# \x00")
+    rejected(b"control character")
+    service.write_bytes(original)
+
+    module = guest/"cleanup.wasm"
+    binary = module.read_bytes()
+    for header in [b"not wasm", b"\0asm\x02\0\0\0"]:
+        module.write_bytes(header + binary[8:])
+        rejected(b"binary webassembly")
+    module.write_bytes(binary)
+    elsewhere = plugin/"other.wasm"
+    module.rename(elsewhere)
+    module.symlink_to(elsewhere)
+    rejected(b"outside allowed directory")
+    module.unlink()
+    elsewhere.rename(module)
+
+    # A projected ConfigMap or Secret is a symlink through ..data. Keep these
+    # valid under the approved root but reject package links leaving it.
+    outside = root/"outside.yaml"
+    service.rename(outside)
+    service.symlink_to(outside)
+    rejected(b"outside allowed directory")
+    service.unlink()
+    projected = plugin/"..revision"
+    projected.mkdir()
+    outside.rename(projected/service.name)
+    (plugin/"..data").symlink_to(projected.name, target_is_directory=True)
+    service.symlink_to(Path("..data")/service.name)
+    for path in (registry, root/"token"):
+        target = path.with_suffix(".projected")
+        path.rename(target)
+        path.symlink_to(target.name)
+    subprocess.run(["quill_server", "--check-config"], env=env, check=True)
 
     def sql(cmd):
         return subprocess.check_output(["psql","-XqAt","-v","ON_ERROR_STOP=1",env["PWQ_DATABASE_URL"],
