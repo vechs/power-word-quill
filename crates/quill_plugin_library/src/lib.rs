@@ -41,3 +41,6 @@ impl std::error::Error for Error {}
 
 mod store;
 pub use store::Library;
+
+#[cfg(test)]
+mod tests;
