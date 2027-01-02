@@ -1,0 +1,3 @@
+plugin.token
+events.sqlite*
+__pycache__/

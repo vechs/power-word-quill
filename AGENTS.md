@@ -16,6 +16,12 @@ The desktop shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and e
 - Suggest a Git commit with a concise subject after each major change and once all delegated work and worktrees have returned. Make commits only when requested. For this project the user has authorized up to eight subagents with isolated worktrees. Where the runtime allows fewer concurrent agents, rotate assignments in waves. Coordinate ownership of shared files and rerun integrated checks.
 - For every commit Codex helps author, include `Co-authored-by: Codex <noreply@openai.com>` exactly once in the final Git trailer block, separated from the message by a blank line. Preserve the human author, signing settings and other trailers. Retain the credit when amending or squashing assisted changes. Leave independently authored commits alone.
 
+## Server plugins
+
+Preserve the opt-in v1 [plugin contract](docs/server/plugins.md). Keep the operator registry separate from vendor declarations. PWQ owns identity, transaction checks, receipt validation and account controls. Plugin services own their storage and migrations. Do not import private billing code or require proprietary migrations on a self-hosted writer. No external calls while holding a user transaction. Keep event payloads limited to the documented IDs and make their handlers idempotent.
+
+For a new account control, update the server allowlist and `quill_design::plugins` together. Render through host-owned GPUI and browser controls. Test unknown components and stale saves. Never forward executable client code, secrets, remote navigation or arbitrary markup. Run the SDK, PostgreSQL, native and dual-browser checks in the plugin guide against synthetic data.
+
 ## Shared UI experiment
 
 Keep the compact transcript window bounded in Rust. The browser measures the visible cards and activates only the current edge controls. Preserve overlapping row positions without exposing transcript identifiers. Test continuous scrolling and the Personal, workspace and campaign choices in both browsers using the shared UI guide. Check Android workspace grants before restoring scoped downloads. Request waveform samples only after playback starts, in bounded ranges tied to the authorised upload.

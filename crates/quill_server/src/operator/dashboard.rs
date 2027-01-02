@@ -206,9 +206,8 @@ async fn action(
             .filter(|s| {
                 !s.is_empty()
                     && s.len() <= 48
-                    && s.bytes().all(|b| {
-                        b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_')
-                    })
+                    && s.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
             })
             .ok_or(INVALID)?;
         if a.confirm.as_deref() != Some(op)

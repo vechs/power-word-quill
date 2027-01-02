@@ -28,7 +28,7 @@ impl App {
     fn current_plugin(&self) -> Option<Page> {
         let index = self.get("plugin-index").parse::<usize>().ok()?;
         self.plugin_pages().into_iter().nth(index).filter(|page| {
-            page.component != Component::Plan && page.path() == self.get("plugin-path")
+            page.component != Component::Plan && page.draft_key() == self.get("plugin-draft")
         })
     }
 
@@ -59,13 +59,14 @@ impl App {
                     payload,
                 );
             }
-        } else if self.get("plugin-index").is_empty()
+        } else if self.current_plugin().is_none()
             && let Ok(index) = action.parse::<usize>()
             && let Some(page) = self.plugin_pages().get(index)
             && page.component != Component::Plan
         {
+            self.fields.retain(|key, _| !key.starts_with("plugin-"));
             self.set("plugin-index", index);
-            self.set("plugin-path", page.path());
+            self.set("plugin-draft", page.draft_key());
             for (i, control) in page.controls.iter().enumerate() {
                 self.set(&format!("plugin-{i}"), &control.initial);
             }
@@ -161,6 +162,12 @@ mod tests {
         app.accounts_reply("a:plugin-saved", json!({"saved":true}));
         app.accounts_action("a:plugin:0", "");
         assert_eq!(app.get("plugin-0"), "true");
+        app.profile["plugins"][0]["pages"][0]["revision"] = json!(10);
+        app.accounts_action("a:plugin:save", "");
+        assert!(app.plugin_view().is_none());
+        assert_eq!(app.effects.len(), 1);
+        app.accounts_action("a:plugin:0", "");
+        assert!(app.plugin_view().is_some());
         app.demo = true;
         app.accounts_action("a:plugin:save", "");
         assert!(app.plugin_view().is_none());

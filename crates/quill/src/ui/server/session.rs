@@ -142,6 +142,13 @@ impl Desktop {
         #[cfg(pwq_knowledge_capture)]
         if self.settings.demo
             && form.id.is_nil()
+            && let Some(editor) = &form.plugin
+        {
+            return editor.render(false, cx);
+        }
+        #[cfg(pwq_knowledge_capture)]
+        if self.settings.demo
+            && form.id.is_nil()
             && let Some(usage) = &form.usage
         {
             return (

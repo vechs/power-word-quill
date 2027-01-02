@@ -468,6 +468,8 @@ This applies pending migrations in one transaction and prints the resulting sche
 
 #### Restore native campaign sync
 
+Schemas 83 and 84 add optional resource accounting and the [server plugin registry](plugins.md). Upgrading alone does not activate a provider. Create the restricted runtime role before migration so that it receives the extension schema grants.
+
 Schema 82 records whether a device signed in interactively. Existing native credentials and manually created device tokens were indistinguishable. The migration leaves both limited. Upgrade all replicas together and ask users to [sign in again on their native devices](desktop.md) for private campaign data. A device name cannot prove how it was issued. Full browser sessions keep their existing access. No database reset or archive reimport is needed.
 
 #### Prepare for campaign transfers and GM access

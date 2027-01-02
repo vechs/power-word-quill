@@ -64,7 +64,18 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
             }
         }
     }
+    // Required services have no pause button. A dismissed dialog changes nothing.
+    await evaluate("document.querySelector('#plugins').open=true")
+    const optional=`document.querySelector('[data-plugin="compass"]')`
+    assert.equal(await evaluate('document.querySelectorAll("#plugin-list button").length'),1)
+    for(const [answer,label] of [['no','Pause'],['yes','Resume'],['yes','Pause']]){
+        await evaluate(optional+'.click()')
+        await wait('document.querySelector("dialog").open')
+        await evaluate(`document.querySelector('dialog').close('${answer}')`)
+        await wait(`${optional}?.textContent==='${label}'`)
+    }
     await screenshot('')
+    await evaluate("document.querySelector('#plugins').open=false")
     // Simulate an unavailable pool and a saturated writer in this browser only.
     await evaluate(`window.fetchActual=fetch
         window.fetch=async(...args)=>{
@@ -77,6 +88,7 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
         }
         document.querySelector('#refresh').click()`)
     await wait('!document.querySelector("#poolHint").hidden')
+    assert.equal(await evaluate('document.querySelectorAll("#plugin-list button").length'),0)
     assert.ok(await evaluate('document.querySelector("#tools").hidden && !!document.querySelector("#health .warn")'))
     assert.ok(await evaluate(`document.querySelector('#guidance').textContent.includes('Writer near capacity')
         && document.querySelector('#guidance').textContent.includes('Pool unavailable')`))
@@ -153,7 +165,7 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
         window.lateResponse(Response.json({support:true}))
         new Promise(resolve=>setTimeout(resolve,0))`)
     assert.ok(await evaluate('document.querySelector("#app").hidden && !document.querySelector("#refresh").disabled'))
-    assert.ok(await evaluate(`['queues','pools','health','time','guidance','status','samples','features'].every(id=>!document.getElementById(id).textContent)`))
+    assert.ok(await evaluate(`['queues','pools','health','time','guidance','status','samples','features','plugin-list'].every(id=>!document.getElementById(id).textContent)`))
     assert.equal(await evaluate('document.querySelector("#details").textContent'), '')
     assert.equal(await evaluate('document.querySelector("#target").value'), '')
 })

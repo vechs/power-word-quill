@@ -81,6 +81,9 @@ def test(browser=False, bench=False):
         sql(db, f"""
             CREATE ROLE pwq_operator LOGIN;
             CREATE ROLE pwq_observer LOGIN;
+            INSERT INTO pwq_plugins.installed(id,name,version,runtime,required,subscriptions,enabled,healthy)
+              VALUES ('compass','Compass','1.0.0','declarative',false,ARRAY[]::text[],true,true),
+                     ('policy','Policy','1.0.0','service',true,ARRAY[]::text[],true,true);
             INSERT INTO workspaces VALUES ('{w}','Private guild');
             INSERT INTO campaigns VALUES ('{w}','{c}','Private campaign'),('{w}','{other}','Other');
             INSERT INTO invitations(digest,workspace_id,campaign_id,role)
@@ -126,6 +129,8 @@ def test(browser=False, bench=False):
             assert sql(env, f"SELECT has_table_privilege('{table}','SELECT')")=="f"
         observer=dict(env,PWQ_DATABASE_URL=db["PWQ_DATABASE_URL"].replace("test@", "pwq_observer@"))
         assert sql(observer,"SELECT has_function_privilege('pwq_ops.support(text,uuid,uuid,bigint,bigint)','EXECUTE')")=="f"
+        assert sql(observer,"SELECT has_function_privilege('public.pwq_plugin_pause(text,boolean)','EXECUTE')")=="f"
+        assert sql(env,"SELECT has_schema_privilege('pwq_plugins','USAGE')")=="f"
         with server(observer,"--dashboard") as monitor:
             for op,expected in (("overview",200),("account",403),("sweep",403),("recovery",403),("pause-plugin",403),("resume-plugin",403)):
                 req=Request(monitor+"/action",json.dumps({"op":op}).encode(),headers={
@@ -167,7 +172,13 @@ def test(browser=False, bench=False):
             api("resume-plugin",400,plugin="../unsafe",confirm="resume-plugin")
             api("pause-plugin",409,plugin="not-installed",confirm="pause-plugin")
             overview=api("overview")
-            assert isinstance(overview["plugins"], list)
+            assert [p["id"] for p in overview["plugins"]]==["compass","policy"]
+            assert all(p["state"]=="ready" for p in overview["plugins"])
+            api("pause-plugin",409,plugin="policy",confirm="pause-plugin")
+            assert api("pause-plugin",plugin="compass",confirm="pause-plugin")=={"affected":1}
+            assert api("overview")["plugins"][0]["state"]=="paused"
+            assert api("resume-plugin",plugin="compass",confirm="resume-plugin")=={"affected":1}
+            assert sql(db,"SELECT count(*) FROM pwq_plugins.audit WHERE principal='pwq_operator' AND plugin='compass'") == ("4" if browser else "2")
             assert overview["catalogue"]["pending"]==[dict(license="ORC",publication="Synthetic volume",reason="labels",count=3)]
             assert "DO_NOT_DISCLOSE" not in json.dumps(overview)
             mail=next(row for row in overview["configuration"] if row["name"]=="Email")

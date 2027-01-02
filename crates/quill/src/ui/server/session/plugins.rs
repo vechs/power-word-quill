@@ -3,22 +3,41 @@ use super::*;
 use quill_design::plugins::{Component, Kind, Page, account_pages};
 
 pub(super) struct Editor {
+    id: Uuid,
     page: Page,
     inputs: Vec<Option<Field>>,
     values: Vec<String>,
 }
 
 impl Editor {
+    fn open(page: Page, cx: &mut Context<Desktop>) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            inputs: page
+                .controls
+                .iter()
+                .map(|item| (item.kind == Kind::Text).then(|| field(item.initial.clone(), cx)))
+                .collect(),
+            values: page
+                .controls
+                .iter()
+                .map(|item| item.initial.clone())
+                .collect(),
+            page,
+        }
+    }
+
     pub(super) fn render(
         &self,
         saving: bool,
         cx: &Context<Desktop>,
     ) -> (String, Div, Option<Stateful<Div>>) {
+        let id = self.id;
         let mut panel = div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(label(self.page.publisher.clone()));
+            .child(label(self.page.publisher.clone()).whitespace_normal());
         if saving {
             return (
                 self.page.title.clone(),
@@ -44,6 +63,7 @@ impl Editor {
                 if let Some(Dialog::Personal(f)) = &mut v.dialog
                     && !f.saving
                     && let Some(editor) = &mut f.plugin
+                    && editor.id == id
                     && let Some(slot) = editor.values.get_mut(i)
                 {
                     slot.clone_from(value);
@@ -79,6 +99,24 @@ impl Editor {
 }
 
 impl Desktop {
+    #[cfg(pwq_knowledge_capture)]
+    pub(in crate::ui) fn capture_plugin(&mut self, cx: &mut Context<Self>) {
+        self.capture_usage(cx);
+        if let Some(Dialog::Personal(form)) = &mut self.dialog {
+            let pages = serde_json::json!([{"id":"reading","version":"1.0.0","name":"Reading preferences","pages":[
+                {"id":"digest","title":"Session digest","location":"account","component":"form","revision":1,
+                "text":"Save your digest preferences on this server. This example never sends email.",
+                "controls":[{"type":"toggle","key":"summary","label":"Include a summary"},
+                    {"type":"select","key":"frequency","label":"Frequency","options":["Weekly","Monthly"]},
+                    {"type":"text","key":"signature","label":"Closing line"}],
+                "values":{"summary":true,"frequency":"Monthly","signature":"See you at the table"}}
+            ]}]);
+            let page = account_pages(&pages).pop().expect("example plugin");
+            form.usage = None;
+            form.plugin = Some(Editor::open(page, cx));
+        }
+    }
+
     pub(super) fn plugin_buttons(&self, form: &Personal, cx: &Context<Self>) -> Vec<Stateful<Div>> {
         let dialog = form.id;
         account_pages(&form.profile.plugins)
@@ -95,22 +133,7 @@ impl Desktop {
                             && form.plugin.is_none()
                             && Arc::ptr_eq(&form.scope, &v.server.stop)
                         {
-                            form.plugin = Some(Editor {
-                                inputs: page
-                                    .controls
-                                    .iter()
-                                    .map(|item| {
-                                        (item.kind == Kind::Text)
-                                            .then(|| field(item.initial.clone(), cx))
-                                    })
-                                    .collect(),
-                                values: page
-                                    .controls
-                                    .iter()
-                                    .map(|item| item.initial.clone())
-                                    .collect(),
-                                page: page.clone(),
-                            });
+                            form.plugin = Some(Editor::open(page.clone(), cx));
                             cx.notify();
                         }
                     }))

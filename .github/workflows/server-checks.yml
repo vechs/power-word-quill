@@ -171,6 +171,7 @@ jobs:
         run: |
           export PATH="$CARGO_TARGET_DIR/debug:$RUNNER_TEMP/monitor/usr/bin:$PATH"
           /usr/bin/python3 tests/server/configuration.py
+          PWQ_SERVER="$CARGO_TARGET_DIR/debug/quill_server" /usr/bin/python3 -B -m unittest discover -s plugins/sdk -v
           /usr/bin/python3 tests/server/integration.py
           node --test tests/server/*.test.mjs
       - name: Test the server UI with synthetic accounts, notes and microphone input
@@ -209,6 +210,7 @@ jobs:
           node tests/studio/track-resume.mjs
           node tests/studio/play-interruption.mjs
           node tests/studio/relay-host.mjs
+          xvfb-run -a node tests/studio/plugins.mjs --firefox
           xvfb-run -a node tests/studio/preferences.mjs
           xvfb-run -a node tests/studio/preferences-controls.mjs
           xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres

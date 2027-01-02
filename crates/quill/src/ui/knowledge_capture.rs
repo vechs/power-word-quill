@@ -72,6 +72,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Public-link", None),
                 ("Developer", None),
                 ("Usage", None),
+                ("Plugin", None),
                 ("JournalBook", None),
                 ("Wizard", None),
                 ("Monster", None),
@@ -176,6 +177,9 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             ) {
                 weak.update(cx, |v, cx| v.capture_wizard(name, cx))
                     .expect("campaign wizard");
+            } else if name == "Plugin" {
+                weak.update(cx, |v, cx| v.capture_plugin(cx))
+                    .expect("account plugin");
             } else if name == "Usage" {
                 weak.update(cx, |v, cx| v.capture_usage(cx))
                     .expect("managed account usage");

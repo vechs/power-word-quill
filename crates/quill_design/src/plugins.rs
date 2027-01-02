@@ -222,6 +222,12 @@ impl Page {
         format!("plugins/{}/pages/{}", self.plugin, self.id)
     }
 
+    /// Compare the original form against refreshed snapshots. Keep this local
+    /// to the draft, separate from the API path and browser history.
+    pub fn draft_key(&self) -> String {
+        format!("{}@{}:{}", self.path(), self.revision, self.version)
+    }
+
     /// Include all fields, the exact plugin definition and the user's original revision.
     /// Unsupported values and partial submissions cannot produce a request.
     pub fn submission(&self, draft: &[String]) -> Option<Value> {

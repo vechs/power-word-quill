@@ -1,0 +1,10 @@
+# Mount the contents of the example image at this path, read-only.
+directory: /opt/pwq/plugins
+installed:
+  - id: reading
+    manifest: reading/plugin.yaml
+    enabled: true
+  - id: cleanup
+    manifest: cleanup/plugin.yaml
+    enabled: true
+    grants: [input.transform]

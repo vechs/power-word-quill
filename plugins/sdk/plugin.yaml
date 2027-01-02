@@ -1,0 +1,7 @@
+apiVersion: plugins.pwq.app/v1
+kind: Plugin
+metadata: {id: session-helper, name: Session helper, version: 1.0.0, publisher: PWQ examples}
+runtime: {type: service}
+permissions: [input.transform, sessions.metadata.read]
+provides: [transform]
+subscriptions: [session.published.v1]

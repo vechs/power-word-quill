@@ -1,0 +1,9 @@
+directory: .
+installed:
+  - id: session-helper
+    manifest: plugin.yaml
+    enabled: true
+    grants: [input.transform, sessions.metadata.read]
+    service:
+      endpoint: http://127.0.0.1:8871
+      credentials_file: ./plugin.token

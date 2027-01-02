@@ -517,7 +517,7 @@ POST on `/{room}` with `{"action":"consent","consent":true,"label":"River"}` cre
 
 ## Campaign replication
 
-Apply migrations through 0082 before linking updated clients. Under `/api/v1/workspaces/{w}/campaigns/{c}` the following endpoints require a current authorisation check on every request.
+Apply migrations through 0084 before linking updated clients. See [Server plugins](plugins.md) for the optional extension API. Under `/api/v1/workspaces/{w}/campaigns/{c}` the following endpoints require a current authorisation check on every request.
 
 | Request | Result |
 | --- | --- |

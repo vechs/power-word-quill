@@ -1,0 +1,11 @@
+# Build from the plugins/ context. The output only contains read-only files.
+FROM docker.io/library/rust:1.100.0-slim-trixie AS builder
+RUN rustup target add wasm32-unknown-unknown
+COPY examples/cleanup/cleanup.rs /src/cleanup.rs
+RUN rustc --edition 2024 --target wasm32-unknown-unknown --crate-type cdylib \
+    -O -C strip=symbols /src/cleanup.rs -o /cleanup.wasm
+
+FROM scratch
+COPY examples/reading/plugin.yaml /reading/plugin.yaml
+COPY examples/cleanup/plugin.yaml /cleanup/plugin.yaml
+COPY --from=builder /cleanup.wasm /cleanup/cleanup.wasm

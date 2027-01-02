@@ -18,6 +18,6 @@ if [[ -n ${PWQ_CAPTURE_WIZARD_ONLY:-} ]]; then
 fi
 for page in sessions references highlights actors curate review shortcuts licenses \
     settings-{general,theme,hotkeys,audio,discord,assistant,devices} notebook-empty notebook \
-    journal board graph graph-list timeline transfer prepare recap evidence assets statistics atlas announcements calendar worlds public-link developer usage journalbook wizard monster encounter balance template bestiary campaign spellings identities; do
+    journal board graph graph-list timeline transfer prepare recap evidence assets statistics atlas announcements calendar worlds public-link developer usage plugin journalbook wizard monster encounter balance template bestiary campaign spellings identities; do
     test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"
 done

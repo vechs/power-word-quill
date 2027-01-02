@@ -1,0 +1,7 @@
+**
+!examples/
+!examples/reading/
+!examples/reading/plugin.yaml
+!examples/cleanup/
+!examples/cleanup/plugin.yaml
+!examples/cleanup/cleanup.rs
