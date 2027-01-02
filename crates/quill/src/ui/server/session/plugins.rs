@@ -119,10 +119,19 @@ impl Desktop {
 
     pub(super) fn plugin_buttons(&self, form: &Personal, cx: &Context<Self>) -> Vec<Stateful<Div>> {
         let dialog = form.id;
-        account_pages(&form.profile.plugins)
-            .into_iter()
+        let plan = self
+            .server
+            .account
+            .as_deref()
+            .and_then(signin::plan_url)
+            .and_then(|_| form.profile.plan_page());
+        plan.into_iter()
+            .chain(
+                account_pages(&form.profile.plugins)
+                    .into_iter()
+                    .filter(|p| !p.is_plan()),
+            )
             .enumerate()
-            .filter(|(_, page)| page.component != Component::Plan)
             .map(|(index, page)| {
                 controls()
                     .plugin_page(index, &page)
@@ -133,8 +142,14 @@ impl Desktop {
                             && form.plugin.is_none()
                             && Arc::ptr_eq(&form.scope, &v.server.stop)
                         {
-                            form.plugin = Some(Editor::open(page.clone(), cx));
-                            cx.notify();
+                            if page.is_plan() && form.profile.plan_page().as_ref() == Some(&page) {
+                                v.load_usage(cx);
+                            } else if !page.is_plan()
+                                && account_pages(&form.profile.plugins).contains(&page)
+                            {
+                                form.plugin = Some(Editor::open(page.clone(), cx));
+                                cx.notify();
+                            }
                         }
                     }))
             })

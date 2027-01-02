@@ -1,48 +1,12 @@
 //! Read-only account usage. Billing actions stay in the authenticated browser.
 use super::*;
-use quill_design::usage::Gauge;
+use quill_design::plugins::{Page, Section, offers::Summary};
 use serde_json::Value;
 
 pub(super) enum Usage {
     Loading(Uuid),
     Unavailable,
-    Ready(Summary),
-}
-
-pub(super) struct Summary {
-    tier: String,
-    status: quill_design::usage::PlanStatus,
-    metrics: Vec<(&'static str, Gauge)>,
-    breakdown: Vec<(&'static str, String)>,
-    resets_at: Option<String>,
-}
-
-fn project(data: &Value) -> Option<Summary> {
-    let tier = data["tier"].as_str()?;
-    if data["version"] != 1
-        || data["deployment"] != "managed"
-        || data["capabilities"]["billing"] != true
-        || tier.len() > 32
-        || !tier.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        || !tier
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-    {
-        return None;
-    }
-    let usage = quill_design::usage::AccountUsage::project(data);
-    let metrics = usage.metrics;
-    let breakdown = usage.breakdown;
-    let resets_at = usage
-        .resets_at
-        .map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string());
-    Some(Summary {
-        tier: tier.into(),
-        status: usage.status,
-        metrics,
-        breakdown,
-        resets_at,
-    })
+    Ready(Summary, bool),
 }
 
 impl Desktop {
@@ -50,8 +14,10 @@ impl Desktop {
         let Some(Dialog::Personal(form)) = &mut self.dialog else {
             return;
         };
+        let Some(plan) = form.profile.plan_page() else {
+            return;
+        };
         if form.saving
-            || !form.profile.managed_billing
             || !matches!(form.page, AccountPage::Preferences)
             || matches!(form.usage, Some(Usage::Loading(_)))
             || !Arc::ptr_eq(&form.scope, &self.server.stop)
@@ -71,7 +37,7 @@ impl Desktop {
             api.get::<Value>("capabilities")
                 .ok()
                 .as_ref()
-                .and_then(project)
+                .and_then(|data| plan.plan_summary(data))
         });
         cx.spawn(async move |this, cx| {
             let response = read.await.ok().flatten();
@@ -86,7 +52,8 @@ impl Desktop {
                 if let Some(Dialog::Personal(form)) = &mut v.dialog
                     && matches!(form.usage,Some(Usage::Loading(id)) if id==ticket)
                 {
-                    form.usage = Some(response.map_or(Usage::Unavailable, Usage::Ready));
+                    form.usage =
+                        Some(response.map_or(Usage::Unavailable, |view| Usage::Ready(view, false)));
                     cx.notify();
                 }
             });
@@ -95,7 +62,13 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(super) fn usage_form(&self, state: &Usage, link: String, cx: &Context<Self>) -> Div {
+    pub(super) fn usage_form(
+        &self,
+        state: &Usage,
+        dialog: Uuid,
+        plan: &Page,
+        cx: &Context<Self>,
+    ) -> Div {
         let mut tools = div().flex().items_center().gap_2().justify_between().child(
             button("usage-back", tr("Back")).on_click(cx.listener(|v, _, _, cx| {
                 if let Some(Dialog::Personal(form)) = &mut v.dialog {
@@ -111,68 +84,48 @@ impl Desktop {
             );
         }
         let mut panel = div().flex().flex_col().gap_2().child(tools);
-        panel = match state {
+        if !plan.text.is_empty() {
+            panel = panel.child(label(plan.text.clone()).whitespace_normal());
+        }
+        match state {
             Usage::Loading(_) => panel.child(label(tr("Loading…"))),
             Usage::Unavailable => panel.child(label(tr("Usage unavailable"))),
-            Usage::Ready(summary) => {
-                let state = &summary.status;
-                let mut status = tr(state.label).to_owned();
-                if let Some(end) = state.deadline {
-                    status.push_str(&end.strftime(" · %Y-%m-%d %H:%M UTC").to_string());
-                }
-                panel = panel.child(heading(summary.tier.clone())).child(
-                    label(status)
-                        .whitespace_normal()
-                        .when(state.overdue, |line| line.text_color(color(ACCENT))),
-                );
-                for (name, gauge) in &summary.metrics {
-                    let mut metric = card().p_2().flex().flex_col().gap_1().child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .justify_between()
-                            .child(tr(name))
-                            .child(label(tr(&gauge.label).to_owned()).whitespace_normal()),
-                    );
-                    if let Some(percent) = gauge.percent {
-                        metric = metric.child(
-                            div().w_full().rounded_md().bg(color(BORDER)).child(
-                                div()
-                                    .h(px(4.))
-                                    .rounded_md()
-                                    .bg(color(DIE))
-                                    .w(gpui::relative(f32::from(percent) / 100.)),
-                            ),
-                        );
+            Usage::Ready(summary, compare) => {
+                let opened = plan.clone();
+                let action = cx.listener(move |v, action: &Section, _, cx| {
+                    if let Some(Dialog::Personal(form)) = &mut v.dialog
+                        && form.id == dialog
+                        && Arc::ptr_eq(&form.scope, &v.server.stop)
+                        && v.server.can_manage()
+                        && form.profile.plan_page().as_ref() == Some(&opened)
+                        && opened.sections.contains(action)
+                        && let Some(Usage::Ready(_, compare)) = &mut form.usage
+                    {
+                        match action {
+                            Section::Compare => {
+                                *compare = !*compare;
+                                cx.notify();
+                            }
+                            Section::Manage => {
+                                if let Some(link) =
+                                    v.server.account.as_deref().and_then(signin::plan_url)
+                                {
+                                    cx.open_url(&link);
+                                }
+                            }
+                            _ => {}
+                        }
                     }
-                    if let Some(remaining) = &gauge.remaining {
-                        metric = metric.child(label(format!("{} · {remaining}", tr("Remaining"))));
-                    }
-                    if let Some(warning) = gauge.warning {
-                        metric = metric.child(label(tr(warning)).text_color(color(ACCENT)));
-                    }
-                    if *name == "Storage" && !summary.breakdown.is_empty() {
-                        let detail = summary
-                            .breakdown
-                            .iter()
-                            .map(|(name, value)| format!("{} {value}", tr(name)))
-                            .collect::<Vec<_>>()
-                            .join(" · ");
-                        metric = metric.child(label(detail).whitespace_normal());
-                    }
-                    panel = panel.child(metric);
-                }
-                if let Some(reset) = &summary.resets_at {
-                    panel = panel.child(label(format!("{} · {reset}", tr("Next AI reset"))));
-                }
-                panel
+                });
+                panel.child(controls().plugin_usage(
+                    plan,
+                    summary,
+                    *compare,
+                    move |section, win, cx| action(&section, win, cx),
+                    tr,
+                ))
             }
-        };
-        panel.child(
-            button("usage-browser", tr("Manage account in browser"))
-                .on_click(move |_, _, cx| cx.open_url(&link)),
-        )
+        }
     }
 }
 
@@ -180,7 +133,15 @@ impl Desktop {
 impl Desktop {
     pub(in crate::ui) fn capture_usage(&mut self, cx: &mut Context<Self>) {
         assert!(self.settings.demo);
+        let manifest: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/studio/fixtures/plan-page.json"
+        )))
+        .expect("shared plan fixture");
+        let plugins =
+            serde_json::json!([{"id":"cloud","version":"1","name":"PWQ Cloud","pages":[manifest]}]);
         let example = serde_json::json!({
+            "plugins":plugins,
             "deployment":"managed","capabilities":{"billing":true},"tier":"Advanced","version":1,
             "billing":{"status":"active","valid_until":"2030-05-07T09:00:00Z"},
             "storage":{"used_bytes":3_250_000_000_u64,"limit_bytes":10_000_000_000_u64,
@@ -194,7 +155,7 @@ impl Desktop {
             profile: Preferences {
                 username: "robin".into(),
                 managed_billing: true,
-                plugins: Value::Null,
+                plugins,
                 display_name: "Robin".into(),
                 default_visibility: Audience::Private,
                 version: 1,
@@ -206,7 +167,10 @@ impl Desktop {
             id: Uuid::nil(),
             plugin: None,
             usage: Some(Usage::Ready(
-                project(&example).expect("synthetic account usage"),
+                quill_design::plugins::account_plan(&example)
+                    .and_then(|page| page.plan_summary(&example))
+                    .expect("synthetic account usage"),
+                false,
             )),
         })));
         cx.notify();
@@ -215,7 +179,6 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use serde_json::json;
     #[test]
     fn only_managed_versioned_and_enabled_plans_are_visible() {
@@ -223,7 +186,8 @@ mod tests {
             "storage":{"used_bytes":1_500_000_000,"limit_bytes":2_000_000_000,"breakdown":{"asset_bytes":4000}},
             "campaigns":{"owned":39,"limit":null},"intelligence":{"resets_at":"2030-01-01T01:00:00+01:00",
             "used_bytes":4,"used_usd_micros":500_000,"monthly_usd_micros":500_000}});
-        let summary = project(&data).expect("managed");
+        let page = quill_design::plugins::account_plan(&data).expect("managed");
+        let summary = page.plan_summary(&data).expect("usage").usage;
         assert_eq!(summary.metrics[0].1.percent, Some(75));
         assert_eq!(summary.metrics[1].1.label, "39 · Unlimited");
         assert_eq!(summary.metrics[2].1.label, "Usage unavailable");
@@ -238,7 +202,7 @@ mod tests {
         ] {
             let old = data[k].take();
             data[k] = v;
-            assert!(project(&data).is_none());
+            assert!(page.plan_summary(&data).is_none());
             data[k] = old;
         }
     }

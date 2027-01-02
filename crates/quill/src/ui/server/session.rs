@@ -40,6 +40,12 @@ pub(in crate::ui) struct Personal {
     id: Uuid,
 }
 
+impl Preferences {
+    fn plan_page(&self) -> Option<quill_design::plugins::Page> {
+        quill_design::plugins::plan_page(&self.plugins, self.managed_billing)
+    }
+}
+
 impl Panel {
     pub(in crate::ui) fn can_manage(&self) -> bool {
         self.account
@@ -150,10 +156,11 @@ impl Desktop {
         if self.settings.demo
             && form.id.is_nil()
             && let Some(usage) = &form.usage
+            && let Some(plan) = form.profile.plan_page()
         {
             return (
-                tr("Plan and usage").into(),
-                self.usage_form(usage, "https://example.invalid/preferences#plan".into(), cx),
+                plan.title.clone(),
+                self.usage_form(usage, form.id, &plan, cx),
                 None,
             );
         }
@@ -165,11 +172,17 @@ impl Desktop {
             );
         }
         if let Some(usage) = &form.usage
-            && let Some(link) = self.server.account.as_deref().and_then(signin::plan_url)
+            && let Some(plan) = form.profile.plan_page()
+            && self
+                .server
+                .account
+                .as_deref()
+                .and_then(signin::plan_url)
+                .is_some()
         {
             return (
-                tr("Plan and usage").into(),
-                self.usage_form(usage, link, cx),
+                tr(&plan.title).to_owned(),
+                self.usage_form(usage, form.id, &plan, cx),
                 None,
             );
         }
@@ -206,20 +219,6 @@ impl Desktop {
                 ))
                 .whitespace_normal(),
             );
-            if form.profile.managed_billing
-                && self.server.can_manage()
-                && self
-                    .server
-                    .account
-                    .as_deref()
-                    .and_then(signin::plan_url)
-                    .is_some()
-            {
-                view = view.child(
-                    button("account-plan", tr("Plan and usage"))
-                        .on_click(cx.listener(|v, _, _, cx| v.load_usage(cx))),
-                );
-            }
             view = view.children(self.plugin_buttons(form, cx));
             tr("Preferences")
         } else {
