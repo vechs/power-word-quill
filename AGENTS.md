@@ -24,6 +24,8 @@ Keep grant digests, call admission and restore receipts in PWQ. Require a separa
 
 For a new account control, update the server allowlist and `quill_design::plugins` together. Render through host-owned GPUI and browser controls. Test unknown components and stale saves. Never forward executable client code, secrets, remote navigation or arbitrary markup. Run the SDK, PostgreSQL, native and dual-browser checks in the plugin guide against synthetic data.
 
+Keep plugin presentation and navigation in the shared Rust schema. Resolve shortcuts against fresh grants and keep local pages separate from account submissions. Keep community packages data-only. Run the native catalogue checker and the full OCI layer tests in the [library guide](docs/guide/plugin-library.md) before publishing the static index. Never install or execute a submitted container, module or script from the local catalogue.
+
 Keep dashboard bindings in `crates/quill_design/src/plugins/schema.rs` and include that source in the filtered server build. Verify the account fixture against every provider variant. Keep page discovery independent of private form values. Exercise reduced and withdrawn manifests, scoped navigation and the paired captures in the [shared UI guide](docs/development/shared-ui.md#render-plugin-account-pages). Retain the combined database rollback path until split activation is verified.
 
 ## Shared UI experiment

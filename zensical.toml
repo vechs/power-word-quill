@@ -26,6 +26,7 @@ nav = [
     { "Review and Rewhisper" = "guide/review.md" },
     { "Manage, merge and transfer" = "guide/library.md" },
     { "Settings" = "guide/settings.md" },
+    { "Plugin library" = "guide/plugin-library.md" },
     { "Local Sync on Android" = "guide/local-sync.md" },
     { "Shortcuts and search" = "guide/shortcuts.md" },
   ] },

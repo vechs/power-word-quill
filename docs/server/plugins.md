@@ -18,6 +18,30 @@ PWQ validates declarations at startup. Clients receive plain data from account s
 
 Open **Preferences** on desktop, **Settings → PWQ Server** on Android, or **Preferences → General** in the hybrid browser. The classic fallback, standalone tour and read-only iOS prototype have no plugin editor. See [client implementation and parity tests](../development/shared-ui.md#render-plugin-account-pages).
 
+## Reuse a component
+
+Use the [device library](../guide/plugin-library.md) for offline, user-installed tools. Server plugins can also request existing authorised dashboards. The server expands named presets in the plugin's own manifest before checking scopes and grants. Pages, sections and controls can each reuse a preset. The client receives the expanded declarations.
+
+```yaml
+ui:
+  components:
+    check: {type: toggle}
+    setup: {component: form, location: account, icon: book}
+  pages:
+    - extends: setup
+      id: preparation
+      title: Prepare the table
+      presentation: workspace
+      navigation: [navbar, knowledge, account-menu]
+      controls:
+        - {extends: check, key: audio, label: Check audio}
+        - {extends: check, key: seats, label: Confirm attendance}
+```
+
+Choose `inline` for the usual host page (default), `workspace` for a dedicated body or `modal` for a temporary overlay. Shortcuts are optional. Use `tab` for a shorter label. The host chooses placement on compact screens and may group links in a menu. A shortcut cannot grant access. The bundled Compass example demonstrates both a workspace and a modal.
+
+Give each preset a distinct name. Declare the base `component` or control `type` directly in the preset. A page can contain sections or controls that reference other presets, but presets cannot inherit from each other. Override presentation, titles, labels and icons at the point of use. Supply an ID or key per instance. Data sources, formats and actions remain fixed. Unknown types and unused presets fail validation. Only components in the shared plugin vocabulary are exposed. New host widgets need a binding and renderer support.
+
 ## Try a page
 
 From the repository root, save this as `registry.yaml` in a temporary directory. Replace the directory with the absolute path to the examples in the server's filesystem.
