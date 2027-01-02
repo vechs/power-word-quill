@@ -10,6 +10,12 @@ mkdir "$PWQ_KNOWLEDGE_CAPTURES"
 preview=$(mktemp -d)
 trap 'rm -rf "$preview"' EXIT
 CALL_NOTES_PREVIEW_HOME="$preview" "$CARGO_TARGET_DIR/debug/power-word-quill"
+if [[ -n ${PWQ_CAPTURE_DEVICE_PLUGINS:-} ]]; then
+    for page in library workspace modal; do
+        test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-device-$page.png"
+    done
+    exit 0
+fi
 if [[ -n ${PWQ_CAPTURE_WIZARD_ONLY:-} ]]; then
     for page in wizard monster encounter balance template bestiary; do
         test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"
