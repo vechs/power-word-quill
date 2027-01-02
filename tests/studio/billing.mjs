@@ -107,7 +107,23 @@ await withPreviews(async(url,_,pass)=>{
             await wait('!document.querySelector(".plan-panel")')
             await activate(host,'Plan')
             await wait('document.querySelector(".plan-offer button")')
-            await activate(host,'Done')
+            // Replace the whole declaration, including its label and controls,
+            // while the same account stays open. Only read-only refreshes run.
+            await evaluate(`Object.assign(window.fixturePlan.plugins[0].pages[0],{
+                title:'My allowances',tab:'Limits',icon:'book',
+                sections:[{component:'usage-meter',source:'account.storage',format:'bytes',title:'Archive'}]
+            })&&true`)
+            await evaluate('document.querySelector(".plan-panel .refresh-action").click()')
+            await wait('document.querySelector(".plan-panel")?.innerText.includes("Archive")')
+            assert.equal(await evaluate('document.querySelectorAll(".plan-metric").length'),1)
+            assert.equal(await evaluate('document.querySelectorAll(".plan-offers,.plan-panel button:not(.refresh-action)").length'),0)
+            await wait('document.querySelector(".pref-tabs")?.innerText.includes("Limits")')
+            if(process.argv.includes('--capture')){
+                await capture('dist/review/limited-'+(call?'chrome':'firefox')+'.png')
+            }
+            await evaluate('(window.fixturePlan.plugins=[]),document.querySelector(".plan-panel .refresh-action").click()')
+            await wait('!document.querySelector(".plan-panel") && !document.querySelector(".pref-tabs")?.innerText.includes("Limits")')
+            await activate(host,'Cancel')
             await wait('location.pathname==="/campaigns"')
         })
     }

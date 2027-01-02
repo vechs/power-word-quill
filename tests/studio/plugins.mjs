@@ -108,13 +108,11 @@ installed:
     enabled: true
 `)
     await withPreviews(async(url,_,pass)=>{
-        await test(url,pass,withBrowser)
+        const browsers=process.argv.includes('--firefox')?[withBrowser,withFirefox]:[withBrowser]
+        // Compare the same empty library in both hosts before seeding a campaign.
+        for(const browser of browsers)await test(url,pass,browser)
         await seed(url,pass,[])
-        await dashboards(url,pass,withBrowser)
-        if(process.argv.includes('--firefox')){
-            await test(url,pass,withFirefox)
-            await dashboards(url,pass,withFirefox)
-        }
+        for(const browser of browsers)await dashboards(url,pass,browser)
     },{PWQ_PLUGIN_REGISTRY:path})
 }finally{
     await rm(dir,{recursive:true,force:true})

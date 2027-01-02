@@ -31,12 +31,12 @@ impl Controller {
         if app.modal.is_empty() && !app.campaign_paused() && app.waiting_for_rules() {
             return Some(Panel::RuleReview);
         }
+        if app.watching_plan() {
+            return Some(Panel::Plan);
+        }
         if app.modal.is_empty() {
             if app.tab == "Jobs" && app.worker_access() && !app.campaign_paused() {
                 return Some(Panel::Jobs);
-            }
-            if app.watching_plan() {
-                return Some(Panel::Plan);
             }
         } else if !app.campaign_paused() && app.session_current() {
             match app.modal.as_str() {

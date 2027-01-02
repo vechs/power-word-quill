@@ -1,9 +1,10 @@
-//! Closed presentation vocabulary for account plugins. Hosts bind fields to
+//! Closed presentation vocabulary for plugin pages. Hosts bind fields to
 //! local input handles. No HTML, endpoint, command or executable comes from a page.
 pub mod offers;
 mod schema;
 use crate::{Glyph, usage::AccountUsage};
 pub use schema::Binding as Section;
+use serde_json::{Value, json};
 
 impl Section {
     /// Stable position in the account projection, independent of page order.
@@ -30,8 +31,6 @@ fn glyph(name: &str) -> Option<Glyph> {
         _ => None,
     }
 }
-
-use serde_json::{Value, json};
 
 /// Safe controls understood by every account editor.
 #[derive(Clone, Debug, PartialEq)]
@@ -396,6 +395,9 @@ pub fn tier_id(name: &str) -> bool {
 
 /// Resolve a subscription slot against the current capabilities snapshot.
 pub fn account_plan(data: &Value) -> Option<Page> {
+    if data.get("plugins").is_some_and(|v| !v.is_array()) {
+        return None;
+    }
     plan_page(
         &data["plugins"],
         data["version"] == 1

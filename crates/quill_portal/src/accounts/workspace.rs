@@ -88,6 +88,13 @@ impl App {
         }
     }
 
+    pub(super) fn workspace_overview_active(&self) -> bool {
+        matches!(
+            self.admin_navigation().0,
+            Section::General | Section::Membership
+        )
+    }
+
     fn admin_navigation(&self) -> (Section, Vec<Node>) {
         let sections = self.admin_sections();
         // Modal forms can close without losing the parent panel. Navigation

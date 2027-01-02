@@ -1,7 +1,7 @@
 //! Account-wide plan projection. The server owns policy and allowance values.
 //! No checkout URL, price identifier or credential enters the view model.
 use super::*;
-use quill_design::plugins::{Page, Section, account_plan, tier_id};
+use quill_design::plugins::{Page, Section, account_plan, offers::Offer, tier_id};
 use quill_design::usage::{Gauge, Interval, Unit, offer_action};
 
 #[derive(Default)]
@@ -18,19 +18,12 @@ pub(super) struct Billing {
 fn plans(data: &Value) -> impl Iterator<Item = &Value> {
     arr(&data["billing"], "plans")
         .iter()
+        .take(64)
         .filter(|p| tier_id(s(p, "tier")) && p["tier"] != data["tier"])
 }
 
 fn period(plan: &Value) -> Option<Interval> {
     Interval::read(s(plan, "interval"))
-}
-
-fn price(plan: &Value) -> Option<String> {
-    period(plan)?.price(
-        plan["amount_minor"].as_u64()?,
-        s(plan, "currency"),
-        plan["currency_exponent"].as_u64()?,
-    )
 }
 
 impl Billing {
@@ -81,7 +74,27 @@ impl App {
     }
 
     pub(crate) fn watching_plan(&self) -> bool {
-        self.tab == "Preferences"
+        if !self.administration_available() || self.connection.online == Some(false) {
+            return false;
+        }
+        if self.accounts.billing.data["plugins"].is_array() {
+            let installed = &self.accounts.billing.data["plugins"];
+            if self.modal == "x:status"
+                && !self.campaign_paused()
+                && self.selected["campaign_id"].is_string()
+            {
+                return !quill_design::plugins::campaign_pages(installed).is_empty();
+            }
+            if self.tab == "WorkspaceAdmin"
+                && self.modal.is_empty()
+                && self.workspace_library_available()
+                && self.workspace_overview_active()
+            {
+                return !quill_design::plugins::workspace_pages(installed).is_empty();
+            }
+        }
+        self.modal.is_empty()
+            && self.tab == "Preferences"
             && self.get("pref-tab") == "plan"
             && self.has_plan()
             && !self.accounts.billing.opening
@@ -205,6 +218,11 @@ impl App {
                     Interval::Monthly
                 };
             }
+            if self.tab == "Preferences" && self.get("pref-tab") == "plan" && !self.has_plan() {
+                self.set("pref-tab", 0);
+                self.accounts.focus_preferences = None;
+                self.notice = "This plan is no longer available.".into();
+            }
             if self.accounts.billing.returning && self.tab == "Preferences" {
                 self.accounts.billing.returning = false;
                 if self.has_plan() {
@@ -259,15 +277,18 @@ fn offer(manage: bool, state: &Billing, plan: &Value, index: usize, disabled: bo
     let billing = &state.data["billing"];
     let current = billing["priority"].as_i64();
     let target = plan["priority"].as_i64();
-    let sandbox = plan["sandbox"] == true;
+    let Some(projection) = Offer::read(plan, s(&state.data, "tier")) else {
+        return node("div");
+    };
+    let sandbox = projection.sandbox;
     let name = s(plan, "tier");
-    let campaigns = plan["campaigns"]
-        .as_u64()
-        .map_or_else(|| "Unlimited".into(), |v| v.to_string());
-    let mut features = vec![
-        format!("{} GB storage", plan["storage_gb"]),
-        format!("{campaigns} owned campaigns"),
-    ];
+    let mut features = Vec::new();
+    if let Some(gb) = projection.storage {
+        features.push(format!("{gb} GB storage"));
+    }
+    if let Some(campaigns) = projection.campaigns {
+        features.push(format!("{campaigns} owned campaigns"));
+    }
     if let Some(bytes) = plan["monthly_bytes"].as_u64().filter(|n| *n > 0) {
         features.push(format!("{} AI input per month", Unit::Bytes.amount(bytes)));
     }
@@ -279,11 +300,7 @@ fn offer(manage: bool, state: &Billing, plan: &Value, index: usize, disabled: bo
     }
     features.extend(quill_design::usage::included_services(plan).map(str::to_owned));
     let canonical = s(plan, "plan_tier");
-    let title = if sandbox || !tier_id(canonical) {
-        name
-    } else {
-        canonical
-    };
+    let title = projection.name.as_str();
     let mut children = vec![text("strong", title)];
     if sandbox {
         children.push(caption("small", "Sandbox · Test payments only").class("plan-sandbox"));
@@ -291,7 +308,7 @@ fn offer(manage: bool, state: &Billing, plan: &Value, index: usize, disabled: bo
             children.push(text("small", format!("{canonical} access")));
         }
     }
-    if let Some(label) = price(plan) {
+    if let Some(label) = projection.price {
         children.push(text("span", label).class("plan-price"));
     } else if plan["checkout"] == true {
         let label = match period(plan) {
@@ -567,6 +584,43 @@ mod tests {
         app.plan_reply("a:capabilities:1", managed());
         app.effects.clear();
         app
+    }
+
+    #[test]
+    fn replacement_dashboard_retires_offers_and_omitted_actions() {
+        let mut app = app();
+        let mut limited = managed();
+        limited["plugins"] = json!([{"id":"provider","version":"1.1.0","name":"Provider","pages":[
+          {"id":"usage","location":"account","component":"dashboard","icon":"book","tab":"Quotas","title":"My limits",
+          "sections":[{"component":"usage-meter","source":"account.storage","format":"bytes","title":"Archive"}]}]}]);
+        app.plan_reply("a:capabilities:check:1", limited);
+        let panel = format!("{:?}", app.preferences_view());
+        for key in ["Quotas", "My limits", "Archive"] {
+            assert!(panel.contains(key));
+        }
+        for key in [
+            "Compare plans",
+            "Monthly AI input",
+            "Story_2",
+            "a:plan-portal",
+        ] {
+            assert!(!panel.contains(key));
+        }
+        for action in [
+            "a:plan-portal",
+            "a:plan-checkout:1:0",
+            "a:plan-checkout:2:0",
+            "a:plan-compare",
+        ] {
+            app.accounts_action(action, "");
+        }
+        assert!(app.effects.is_empty());
+        let mut revoked = managed();
+        revoked["plugins"] = json!([]);
+        app.plan_reply("a:capabilities:check:2", revoked);
+        assert!(!app.watching_plan());
+        assert!(!app.has_plan());
+        assert_eq!(app.get("pref-tab"), "0");
     }
 
     #[test]

@@ -30,7 +30,8 @@ pub struct Offer {
 }
 
 impl Offer {
-    fn read(plan: &Value, current: &str) -> Option<Self> {
+    /// Keep only displayable alternatives to the current tier.
+    pub fn read(plan: &Value, current: &str) -> Option<Self> {
         let id = plan["tier"].as_str()?;
         if !tier_id(id) || id == current {
             return None;
@@ -88,7 +89,6 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::plugins::account_plan;
     use serde_json::json;
 
