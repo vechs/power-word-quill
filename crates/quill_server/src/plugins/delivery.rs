@@ -70,25 +70,51 @@ async fn check(p: &Plugin, pool: &PgPool) -> ApiResult<()> {
 }
 
 async fn refresh_next(p: &Plugin, pool: &PgPool) -> ApiResult<bool> {
-    let id: Option<Uuid> = sqlx::query_scalar(
+    let ids: Vec<Uuid> = sqlx::query_scalar(
         "WITH candidate AS (SELECT account FROM pwq_plugins.refresh WHERE due<=now()
-          ORDER BY due LIMIT 1 FOR UPDATE SKIP LOCKED)
+          ORDER BY due LIMIT 8 FOR UPDATE SKIP LOCKED)
          UPDATE pwq_plugins.refresh q SET due=now()+interval '2 minutes'
           FROM candidate c WHERE q.account=c.account RETURNING q.account",
     )
-    .fetch_optional(pool)
+    .fetch_all(pool)
     .await?;
-    if let Some(account) = id {
-        apply(pool, p, account).await?;
-        return Ok(true);
+    if ids.is_empty() {
+        return Ok(false);
     }
-    Ok(false)
+    // Drain all claims. An individual rejected snapshot must not cancel
+    // refreshes for other accounts or starve the event outbox.
+    let outcomes =
+        futures_util::future::join_all(ids.into_iter().map(|id| apply(pool, p, id))).await;
+    for outcome in outcomes {
+        outcome?;
+    }
+    Ok(true)
+}
+
+async fn drain(p: &Plugin, pool: &PgPool) -> ApiResult<bool> {
+    let (event, refresh) = tokio::join!(
+        async {
+            if p.subscriptions.is_empty() {
+                Ok(false)
+            } else {
+                deliver(p, pool).await
+            }
+        },
+        async {
+            if p.policy {
+                refresh_next(p, pool).await
+            } else {
+                Ok(false)
+            }
+        }
+    );
+    Ok(event? || refresh?)
 }
 
 pub(super) async fn run(p: &'static Plugin, pool: PgPool, mut stop: watch::Receiver<bool>) {
     let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut ready = true;
+    let mut ready = false;
     let mut active = false;
     while !*stop.borrow() {
         let delay = if active {
@@ -97,25 +123,18 @@ pub(super) async fn run(p: &'static Plugin, pool: PgPool, mut stop: watch::Recei
             Duration::from_secs(2)
         };
         tokio::select! {
-            _=stop.changed()=>break,
-            _=heartbeat.tick()=>ready=check(p,&pool).await.is_ok(),
-            _=tokio::time::sleep(delay)=>{
-                active=false;
-                if ready && !p.subscriptions.is_empty(){
-                    match deliver(p,&pool).await{
-                        Ok(more)=>active=more,
-                        Err(_)=>ready=false,
+            _ = stop.changed() => break,
+            _ = heartbeat.tick() => ready = check(p, &pool).await.is_ok(),
+            _ = tokio::time::sleep(delay), if ready && (p.policy || !p.subscriptions.is_empty()) => {
+                match drain(p, &pool).await {
+                    Ok(more) => active = more,
+                    Err(_) => {
+                        active = false;
+                        let _status = sqlx::query(
+                            "UPDATE pwq_plugins.installed SET healthy=false
+                             WHERE id=$1 AND version=$2 AND healthy",
+                        ).bind(&p.id).bind(&p.version).execute(&pool).await;
                     }
-                }
-                if ready && p.policy{
-                    match refresh_next(p,&pool).await{
-                        Ok(more)=>active|=more,
-                        Err(_)=>ready=false,
-                    }
-                }
-                if !ready{
-                    let _result=sqlx::query("UPDATE pwq_plugins.installed SET healthy=false WHERE id=$1 AND version=$2 AND healthy")
-                       .bind(&p.id).bind(&p.version).execute(&pool).await;
                 }
             }
         }

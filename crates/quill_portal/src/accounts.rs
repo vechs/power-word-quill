@@ -7,6 +7,7 @@ mod handoffs;
 mod library;
 mod licenses;
 mod manage;
+mod plugins;
 mod policy;
 pub(crate) mod preferences;
 mod relay;

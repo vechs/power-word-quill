@@ -158,6 +158,9 @@ impl App {
     }
 
     pub(crate) fn preferences_view(&self) -> Node {
+        if let Some(view) = self.plugin_view() {
+            return view;
+        }
         let plan = self.has_plan() && self.get("pref-tab") == "plan";
         let page = self
             .get("pref-tab")
@@ -253,6 +256,7 @@ impl App {
                 options.push(zoom("interface_zoom", "Interface text zoom", 100, 130));
                 options.push(zoom("transcript_zoom", "Transcript text zoom", 75, 200));
                 options.push(caption("small", "Text zoom applies only to this browser."));
+                options.extend(self.plugin_list());
             }
             1 => {
                 let names = quill_design::themes()

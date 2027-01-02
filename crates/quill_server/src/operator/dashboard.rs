@@ -174,6 +174,7 @@ struct Action {
     cap: Option<i64>,
     username: Option<String>,
     confirm: Option<String>,
+    plugin: Option<String>,
 }
 
 async fn action(
@@ -197,6 +198,44 @@ async fn action(
     let op = a.op.as_str();
     if op != "overview" && !console.support {
         return Err(DENIED);
+    }
+    if matches!(op, "pause-plugin" | "resume-plugin") {
+        let id = a
+            .plugin
+            .as_deref()
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 48
+                    && s.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_')
+                    })
+            })
+            .ok_or(INVALID)?;
+        if a.confirm.as_deref() != Some(op)
+            || a.target.is_some()
+            || a.workspace.is_some()
+            || a.username.is_some()
+            || a.cap.is_some()
+            || a.prior.is_some()
+        {
+            return Err(INVALID);
+        }
+        // The function enforces optional status atomically, including for stale controls.
+        let changed: bool = sqlx::query_scalar("SELECT public.pwq_plugin_pause($1,$2)")
+            .bind(id)
+            .bind(op == "pause-plugin")
+            .fetch_one(&console.pool)
+            .await?;
+        if !changed {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Check plugin status before trying again",
+            ));
+        }
+        return Ok(Json(json!({"affected":1})));
+    }
+    if a.plugin.is_some() {
+        return Err(INVALID);
     }
     let valid = match op {
         "overview" | "recovery" => a.workspace.is_none() && a.target.is_none(),
@@ -238,6 +277,12 @@ async fn action(
     }
     if op == "overview" {
         data["support"] = json!(console.support);
+        // An independently upgraded dashboard remains usable until the writer
+        // and restricted operator grants are current. Never expose SQL details.
+        data["plugins"] = sqlx::query_scalar::<_, Value>("SELECT public.pwq_plugin_status()")
+            .fetch_one(&console.pool)
+            .await
+            .unwrap_or(Value::Null);
         data["configuration"] = tokio::task::spawn_blocking(configuration)
             .await
             .ok()

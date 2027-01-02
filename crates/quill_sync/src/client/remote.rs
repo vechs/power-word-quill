@@ -62,7 +62,7 @@ fn fetch<T: serde::de::DeserializeOwned>(
     path: &str,
 ) -> io::Result<T> {
     let limit = if path == "account/settings" {
-        32 << 10
+        1 << 20
     } else if path.contains("/image?base=") {
         700_000
     } else {

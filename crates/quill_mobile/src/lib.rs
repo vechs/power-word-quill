@@ -336,6 +336,7 @@ impl Reader {
     }
 
     fn navigate(&mut self, page: Page, going_back: bool) {
+        self.close_plugin();
         self.account_open = false;
         self.campaign_open = false;
         if page == Page::Wizard && (self.page == page || !self.wizard_destination()) {
@@ -432,6 +433,9 @@ impl Reader {
         }
         if self.drawer {
             self.drawer = false;
+            return true;
+        }
+        if self.close_plugin() {
             return true;
         }
         if self.intelligence.take().is_some() {

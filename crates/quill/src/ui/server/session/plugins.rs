@@ -1,0 +1,214 @@
+//! Each signed-in Preferences dialog owns its account plugin draft.
+use super::*;
+use quill_design::plugins::{Component, Kind, Page, account_pages};
+
+pub(super) struct Editor {
+    page: Page,
+    inputs: Vec<Option<Field>>,
+    values: Vec<String>,
+}
+
+impl Editor {
+    pub(super) fn render(
+        &self,
+        saving: bool,
+        cx: &Context<Desktop>,
+    ) -> (String, Div, Option<Stateful<Div>>) {
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(label(self.page.publisher.clone()));
+        if saving {
+            return (
+                self.page.title.clone(),
+                panel.child(label(tr("Saving…"))),
+                None,
+            );
+        }
+        panel = panel.child(button("plugin-return", tr("Back")).on_click(cx.listener(
+            |v, _, _, cx| {
+                if let Some(Dialog::Personal(f)) = &mut v.dialog
+                    && !f.saving
+                {
+                    f.plugin = None;
+                    cx.notify();
+                }
+            },
+        )));
+        if !self.page.text.is_empty() {
+            panel = panel.child(label(self.page.text.clone()).whitespace_normal());
+        }
+        for (i, control) in self.page.controls.iter().enumerate() {
+            let change = cx.listener(move |v, value: &String, _, cx| {
+                if let Some(Dialog::Personal(f)) = &mut v.dialog
+                    && !f.saving
+                    && let Some(editor) = &mut f.plugin
+                    && let Some(slot) = editor.values.get_mut(i)
+                {
+                    slot.clone_from(value);
+                    cx.notify();
+                }
+            });
+            panel = panel.child(controls().plugin_control(
+                i,
+                control,
+                &self.values[i],
+                move |value, window, cx| change(&value, window, cx),
+                || {
+                    self.inputs[i].as_ref().map_or_else(
+                        || div().into_any_element(),
+                        |field| {
+                            input(("plugin-text", i), field, tr("Text"))
+                                .aria_label(control.label.clone())
+                                .into_any_element()
+                        },
+                    )
+                },
+            ));
+        }
+        (
+            self.page.title.clone(),
+            panel,
+            (self.page.component == Component::Form).then(|| {
+                button("plugin-save", tr("Save"))
+                    .on_click(cx.listener(|v, _, _, cx| v.save_plugin(cx)))
+            }),
+        )
+    }
+}
+
+impl Desktop {
+    pub(super) fn plugin_buttons(&self, form: &Personal, cx: &Context<Self>) -> Vec<Stateful<Div>> {
+        let dialog = form.id;
+        account_pages(&form.profile.plugins)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, page)| page.component != Component::Plan)
+            .map(|(index, page)| {
+                controls()
+                    .plugin_page(index, &page)
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(Dialog::Personal(form)) = &mut v.dialog
+                            && form.id == dialog
+                            && !form.saving
+                            && form.plugin.is_none()
+                            && Arc::ptr_eq(&form.scope, &v.server.stop)
+                        {
+                            form.plugin = Some(Editor {
+                                inputs: page
+                                    .controls
+                                    .iter()
+                                    .map(|item| {
+                                        (item.kind == Kind::Text)
+                                            .then(|| field(item.initial.clone(), cx))
+                                    })
+                                    .collect(),
+                                values: page
+                                    .controls
+                                    .iter()
+                                    .map(|item| item.initial.clone())
+                                    .collect(),
+                                page: page.clone(),
+                            });
+                            cx.notify();
+                        }
+                    }))
+            })
+            .collect()
+    }
+
+    fn save_plugin(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Personal(form)) = &mut self.dialog else {
+            return;
+        };
+        let Some(editor) = &form.plugin else {
+            return;
+        };
+        let Some(api) = self
+            .server
+            .account
+            .as_ref()
+            .and_then(|url| self.server.client_for(url, &self.server.stop))
+        else {
+            return;
+        };
+        if form.saving || !Arc::ptr_eq(&form.scope, &self.server.stop) {
+            return;
+        }
+        let draft = editor
+            .inputs
+            .iter()
+            .zip(&editor.values)
+            .map(|(input, value)| {
+                input
+                    .as_ref()
+                    .map_or_else(|| value.clone(), |f| f.read(cx).as_str().to_owned())
+            })
+            .collect::<Vec<_>>();
+        let Some(payload) = editor.page.submission(&draft) else {
+            self.error = Some(tr("Text is too long.").into());
+            cx.notify();
+            return;
+        };
+        form.saving = true;
+        let path = editor.page.path();
+        let id = form.id;
+        let stop = Arc::clone(&form.scope);
+        let req = self.runtime.spawn_blocking(move || {
+            api.send_json::<serde_json::Value>(&path, &payload, 16 * 1024)
+                .is_ok_and(|response| response["saved"] == true)
+        });
+        cx.spawn(async move |this, cx| {
+            let saved = req.await.unwrap_or(false);
+            let _ = this.update(cx, |v, cx| {
+                if !Arc::ptr_eq(&stop, &v.server.stop) || stop.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Some(Dialog::Personal(form)) = &mut v.dialog
+                    && form.id == id
+                {
+                    if saved {
+                        if let Some(editor) = form.plugin.take() {
+                            editor.page.acknowledge(&mut form.profile.plugins, &draft);
+                        }
+                        form.saving = false;
+                    } else {
+                        form.saving = false;
+                        v.error = Some(
+                            tr("Reopen account settings to review the latest changes.").into(),
+                        );
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn native_forms_are_independent_of_managed_billing_and_profile_settings() {
+        let mut account:Preferences=serde_json::from_value(json!({
+            "version":1,"username":"robin","display_name":"Robin","default_visibility":"private",
+            "plugins":[{"id":"compass","name":"Compass","version":"1.0","pages":[
+            {"location":"account","id":"appearance","title":"Compass layout","component":"form","revision":2,
+              "controls":[{"type":"toggle","key":"labels","label":"Labels"}]}]}]})).expect("synthetic profile");
+        assert!(!account.managed_billing);
+        let pages = account_pages(&account.plugins);
+        let values = ["true".to_string()];
+        assert_eq!(
+            pages[0].submission(&values),
+            Some(json!({"revision":2,"version":"1.0","values":{"labels":true}}))
+        );
+        assert!(pages[0].acknowledge(&mut account.plugins, &values));
+        assert!(!pages[0].acknowledge(&mut account.plugins, &values));
+        assert_eq!(account.version, 1);
+    }
+}

@@ -478,7 +478,7 @@ impl Api {
         self.send_json(path, data, 2048)
     }
 
-    fn send_json<T: DeserializeOwned>(
+    pub(crate) fn send_json<T: DeserializeOwned>(
         &self,
         path: &str,
         data: &Value,

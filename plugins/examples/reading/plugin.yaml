@@ -1,0 +1,16 @@
+apiVersion: plugins.pwq.app/v1
+kind: Plugin
+metadata: {id: reading, name: Reading preferences, version: 1.0.0, publisher: PWQ examples}
+runtime: {type: declarative}
+ui:
+  pages:
+    - id: digest
+      title: Session digest
+      location: account
+      icon: book
+      component: form
+      text: Save your digest preferences on this server. This example never sends email.
+      controls:
+        - {key: summary, type: toggle, label: Include a summary}
+        - {key: frequency, type: select, label: Frequency, options: [Weekly, Monthly]}
+        - {key: signature, type: text, label: Closing line}

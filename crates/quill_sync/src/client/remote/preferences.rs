@@ -9,6 +9,8 @@ pub struct AccountPreferences {
     scope: String,
     #[serde(default)]
     managed_billing: bool,
+    #[serde(default)]
+    plugins: Value,
     #[serde(skip)]
     plan_url: Option<String>,
     version: u64,
@@ -25,6 +27,11 @@ impl AccountPreferences {
             .filter(|_| self.scope == scope && !scope.is_empty())
     }
 
+    /// Optional account contributions for this snapshot only.
+    pub fn plugins(&self) -> &Value {
+        &self.plugins
+    }
+
     /// The shared presentation settings, initially an empty JSON object.
     pub fn values(&self) -> &Value {
         &self.preferences
@@ -34,6 +41,7 @@ impl AccountPreferences {
 pub(crate) struct Request {
     scope: String,
     save: Option<(AccountPreferences, Value)>,
+    plugin: Option<(String, Value)>,
     reply: mpsc::Sender<io::Result<AccountPreferences>>,
 }
 
@@ -48,16 +56,45 @@ impl Client {
         let (reply, rx) = mpsc::channel();
         let _ = self.actions.send(Action::Preferences(Box::new(Request {
             scope: scope.into(),
+            plugin: None,
             save: save.map(|(previous, values)| (previous.clone(), values)),
+            reply,
+        })));
+        rx
+    }
+
+    /// Save one explicit, revision-bound plugin form and reload the account.
+    /// The response must belong to the current online scope. Never retry a write.
+    pub fn save_plugin_page(
+        &self,
+        scope: &str,
+        path: String,
+        body: Value,
+    ) -> mpsc::Receiver<io::Result<AccountPreferences>> {
+        let (reply, rx) = mpsc::channel();
+        let _ = self.actions.send(Action::Preferences(Box::new(Request {
+            scope: scope.into(),
+            save: None,
+            plugin: Some((path, body)),
             reply,
         })));
         rx
     }
 }
 
+fn plugin_path(path: &str) -> bool {
+    fn slug(part: &str) -> bool {
+        (1..=48).contains(&part.len())
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }
+    matches!(path.split('/').collect::<Vec<_>>().as_slice(), ["plugins", plugin, "pages", page] if slug(plugin) && slug(page))
+}
+
 impl Remote {
     pub(super) fn preferences(&self, request: Request) {
-        let result = self.exchange_preferences(&request.scope, request.save);
+        let result = self.exchange_preferences(&request.scope, request.save, request.plugin);
         let _ = request.reply.send(result);
     }
 
@@ -65,12 +102,50 @@ impl Remote {
         &self,
         scope: &str,
         save: Option<(AccountPreferences, Value)>,
+        plugin: Option<(String, Value)>,
     ) -> io::Result<AccountPreferences> {
         let account = self.account.as_ref().ok_or_else(invalid)?;
         if scope.is_empty() || scope != account.scope() || !self.reader.network.active {
             return Err(invalid());
         }
         let Some((mut previous, values)) = save else {
+            if let Some((path, body)) = plugin {
+                if !plugin_path(&path)
+                    || !body["version"].is_string()
+                    || !body["revision"].is_u64()
+                    || !body["values"].is_object()
+                {
+                    return Err(invalid());
+                }
+                let payload = body.to_string();
+                if payload.len() > 16_384 {
+                    return Err(invalid());
+                }
+                let mut response = self
+                    .http
+                    .post(format!("{}/api/v1/{path}", account.origin))
+                    .header(
+                        "Authorization",
+                        crate::signin::device_authorization(&account.token)?,
+                    )
+                    .header("Content-Type", "application/json")
+                    .send(payload.as_bytes())
+                    .map_err(|_| invalid())?;
+                if !response.status().is_success() {
+                    return Err(invalid());
+                }
+                crate::compatibility::check(response.headers())?;
+                let bytes = response
+                    .body_mut()
+                    .with_config()
+                    .limit(1024)
+                    .read_to_vec()
+                    .map_err(|_| invalid())?;
+                let reply: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+                if reply["saved"] != true {
+                    return Err(invalid());
+                }
+            }
             let mut snapshot: AccountPreferences = fetch(
                 &self.http,
                 &account.origin,

@@ -194,6 +194,7 @@ impl Desktop {
             profile: Preferences {
                 username: "robin".into(),
                 managed_billing: true,
+                plugins: Value::Null,
                 display_name: "Robin".into(),
                 default_visibility: Audience::Private,
                 version: 1,
@@ -203,6 +204,7 @@ impl Desktop {
             saving: false,
             scope: Arc::default(),
             id: Uuid::nil(),
+            plugin: None,
             usage: Some(Usage::Ready(
                 project(&example).expect("synthetic account usage"),
             )),

@@ -16,6 +16,7 @@ pub mod pf2e;
 pub mod pf2e_catalogue;
 pub mod pf2e_editor;
 pub mod planning;
+pub mod plugins;
 pub mod preferences;
 pub mod sync;
 pub mod timeline;

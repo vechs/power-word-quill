@@ -1,4 +1,5 @@
 //! The server profile is a temporary overlay. Never persist its values on the phone.
+mod plugins;
 use super::*;
 use quill_design::{
     CUSTOM, Palette, preferences::Preferences as Profile, themes, transcript::PROFILES,
@@ -28,6 +29,7 @@ pub(super) struct Appearance {
     pending: Option<Receiver<io::Result<AccountPreferences>>>,
     connected: bool,
     failed: bool,
+    plugin: Option<plugins::Editor>,
 }
 
 pub(super) enum Edit {
@@ -64,6 +66,7 @@ impl Appearance {
             pending: None,
             connected: false,
             failed: false,
+            plugin: None,
         }
     }
 
@@ -153,6 +156,9 @@ impl Reader {
         }
         let connection_changed = self.appearance.connected != connected;
         self.appearance.connected = connected;
+        if !connected {
+            self.appearance.plugin = None;
+        }
         self.appearance.poll() || changed || connection_changed
     }
 
@@ -246,6 +252,7 @@ impl Reader {
             ));
         }
         let controls = Controls::new(colours(), 1.25);
+        panel = panel.children(self.plugin_links(cx));
         let select_theme = cx.listener(|reader, &index, _, cx| {
             reader.change_appearance(Edit::Theme(index));
             cx.notify();

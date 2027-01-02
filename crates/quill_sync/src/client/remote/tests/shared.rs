@@ -795,6 +795,11 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
             ),
             ("PUT", json!({"version":13})),
             ("PUT", json!({"version":99})),
+            ("POST", json!({"saved":true})),
+            (
+                "GET",
+                json!({"display_name":"Lark","default_visibility":"gm","preferences":{},"version":13,"plugins":[{"id":"compass"}]}),
+            ),
         ] {
             let (tcp, _) = listener.accept().expect("request");
             configure(&tcp).expect("timeouts");
@@ -805,10 +810,15 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
             while !head.ends_with("\r\n\r\n") {
                 assert!(req.read_line(&mut head).expect("request") > 0);
             }
-            assert!(head.starts_with(&format!("{method} /api/v1/account/settings ")));
+            let path = if method == "POST" {
+                "plugins/compass/pages/preferences"
+            } else {
+                "account/settings"
+            };
+            assert!(head.starts_with(&format!("{method} /api/v1/{path} ")));
             let head = head.to_lowercase();
             assert!(head.contains("authorization: bearer demo-token\r\n"));
-            if method == "PUT" {
+            if method != "GET" {
                 let size = head
                     .lines()
                     .find_map(|line| line.strip_prefix("content-length: "))
@@ -819,7 +829,11 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
                 req.read_exact(&mut data).expect("read");
                 assert_eq!(
                     serde_json::from_slice::<Value>(&data).expect("body"),
-                    json!({"base":12,"display_name":"Lark","default_visibility":"gm","preferences":{"light":true}})
+                    if method == "POST" {
+                        json!({"revision":0,"version":"1.0","values":{"enabled":true}})
+                    } else {
+                        json!({"base":12,"display_name":"Lark","default_visibility":"gm","preferences":{"light":true}})
+                    }
                 );
             }
             let data = response.to_string();
@@ -862,5 +876,26 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
         &json!({"light":true})
     );
     assert!(request(&scope, Some(&snapshot)).is_err());
+    let mut plugin = |scope: &str, path: &str| {
+        let answer = client.save_plugin_page(
+            scope,
+            path.into(),
+            json!({"revision":0,"version":"1.0","values":{"enabled":true}}),
+        );
+        server
+            .action(rx.try_recv().expect("queued"))
+            .expect("action");
+        answer.try_recv().expect("reply")
+    };
+    assert!(plugin("other", "plugins/compass/pages/preferences").is_err());
+    assert!(plugin(&scope, "plugins/../pages/preferences").is_err());
+    assert!(plugin(&scope, "plugins/compass/pages/%2Ffoo").is_err());
+    assert!(plugin(&scope, "account/settings").is_err());
+    assert_eq!(
+        plugin(&scope, "plugins/compass/pages/preferences")
+            .expect("refreshed")
+            .plugins()[0]["id"],
+        "compass"
+    );
     fixture.join().expect("server");
 }

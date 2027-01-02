@@ -34,6 +34,10 @@ pub(crate) fn managed() -> bool {
     matches!(PROVIDER.get(), Some(Provider::Managed | Provider::Plugin))
 }
 
+pub(crate) fn billing() -> bool {
+    matches!(PROVIDER.get(), Some(Provider::Managed)) || plugins::billing()
+}
+
 pub(crate) fn policy() -> bool {
     matches!(PROVIDER.get(), Some(Provider::Plugin))
 }
@@ -207,7 +211,7 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
     let mut body = json!(account);
     body["version"] = json!(1);
     body["deployment"] = json!(deployment);
-    body["capabilities"]["billing"] = json!(managed());
+    body["capabilities"]["billing"] = json!(billing());
     let pages = plugins::pages(&state.pool, user.id).await?;
     if pages.as_array().is_some_and(|p| !p.is_empty()) {
         body["plugins"] = pages;

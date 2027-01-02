@@ -40,6 +40,7 @@ struct Install {
 struct Connection {
     endpoint: String,
     credentials_file: PathBuf,
+    verification_file: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -193,7 +194,7 @@ fn child(root: &Path, p: &Path) -> Check<PathBuf> {
 fn decode<T: serde::de::DeserializeOwned>(path: &Path) -> Check<T> {
     serde_yaml_ng::from_slice(&file(path, 128 * 1024)?).map_err(|_| "Invalid plugin YAML")
 }
-fn service(connection: Connection) -> Check<Service> {
+fn service(connection: &Connection) -> Check<Service> {
     let url =
         url::Url::parse(&connection.endpoint).map_err(|_| "Invalid plugin service address")?;
     if !matches!(url.scheme(), "https" | "http")
@@ -206,12 +207,24 @@ fn service(connection: Connection) -> Check<Service> {
     {
         return Err("Use a plugin service origin");
     }
-    let raw = file(&connection.credentials_file, 4096)?;
-    let key = std::str::from_utf8(&raw)
-        .map_err(|_| "Invalid plugin credential")?
-        .trim();
-    if key.len() < 32 || !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err("Invalid plugin credential");
+    let read_key = |path: &Path| -> Check<String> {
+        let raw = file(path, 4096)?;
+        let key = std::str::from_utf8(&raw)
+            .map_err(|_| "Invalid plugin credential")?
+            .trim();
+        if key.len() < 32 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("Invalid plugin credential");
+        }
+        Ok(key.to_owned())
+    };
+    let key = read_key(&connection.credentials_file)?;
+    let verification = connection
+        .verification_file
+        .as_deref()
+        .map(read_key)
+        .transpose()?;
+    if verification.as_ref() == Some(&key) {
+        return Err("Use distinct plugin credentials");
     }
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -222,7 +235,8 @@ fn service(connection: Connection) -> Check<Service> {
         .map_err(|_| "Plugin transport unavailable")?;
     Ok(Service {
         origin: url.origin().ascii_serialization(),
-        key: key.into(),
+        key,
+        verification,
         client,
     })
 }
@@ -268,6 +282,7 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
                     || !matches!(
                         v.as_str(),
                         "accounts.identity.read"
+                            | "relays.verify"
                             | "campaigns.metadata.read"
                             | "sessions.metadata.read"
                             | "input.transform"
@@ -299,7 +314,7 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
         let mut remote = None;
         let mut wasm = None;
         match (runtime.as_str(), entry.service, spec.runtime.module) {
-            ("service", Some(c), None) => remote = Some(service(c)?),
+            ("service", Some(c), None) => remote = Some(service(&c)?),
             ("wasi", None, Some(module))
                 if !policy && provides("transform") && spec.subscriptions.is_empty() =>
             {
@@ -310,11 +325,13 @@ pub(super) fn registry(path: &Path) -> Check<Vec<Plugin>> {
                 wasm = Some(guest::compile(&bytes).map_err(|_| "Invalid WASI component")?);
             }
             ("declarative", None, None)
-                if spec.provides.is_empty() && spec.permissions.is_empty() =>
-            {
-                ()
-            }
+                if spec.provides.is_empty() && spec.permissions.is_empty() => {}
             _ => return Err("Invalid plugin runtime configuration"),
+        }
+        if permitted("relays.verify") != remote.as_ref().is_some_and(|s| s.verification.is_some())
+            || (permitted("relays.verify") && !policy)
+        {
+            return Err("Invalid relay verification grant");
         }
         plugins.push(Plugin {
             id: m.id,

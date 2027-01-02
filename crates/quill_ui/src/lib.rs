@@ -2,6 +2,8 @@
 //! and action handlers. No application state or storage is accessed here.
 
 mod knowledge;
+#[cfg(feature = "kit")]
+mod plugins;
 pub mod neighbourhood;
 mod swatch;
 pub use neighbourhood::neighbourhood;

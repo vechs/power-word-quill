@@ -117,6 +117,9 @@ impl Reader {
     }
 
     pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
+        if let Some(form) = self.plugin_form(cx) {
+            return form;
+        }
         let p = self.display();
         div()
             .flex()

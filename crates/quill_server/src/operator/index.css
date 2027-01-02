@@ -111,3 +111,7 @@ dd{margin:2px 0 0;font-size:17px;font-weight:600}
 #features{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 #features>div{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:10px;border:1px solid var(--line);border-radius:8px}
 #features strong{font:inherit;font-weight:600}#features small{width:100%;overflow-wrap:anywhere}
+
+#plugin-list>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+#plugin-list strong,#plugin-list small{display:block;overflow-wrap:anywhere}
+#plugin-list>div>div{flex:1;min-width:min(100%,185px)}

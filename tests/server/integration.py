@@ -10,7 +10,7 @@ import time
 # Start the longer, timer-driven fixtures early. Each script owns its temporary
 # PostgreSQL sockets and media directories, and requests ephemeral TCP ports.
 SUITES = (
-    "cluster_metrics", "replicas", "worker", "intelligence", "intelligence_worker", "media", "shared_media", "unversioned_restore", "operations", "dashboard",
+    "plugins", "plugin_provider", "plugin_policy", "cluster_metrics", "replicas", "worker", "intelligence", "intelligence_worker", "media", "shared_media", "unversioned_restore", "operations", "dashboard",
     "consistency", "object_reads", "recovery", "failover", "physical_failover", "quorum", "signin", "lifecycle", "smoke", "library",
     "accounts", "campaign_transfers", "workspace_transfers", "invitations", "invitation_mail", "hierarchy", "search", "access", "microphone", "upgrade", "opaque_backup", "recording_inventory",
     "deployment", "replication", "capabilities", "public_handouts", "foundry_relay", "roll_clock", "wizard", "wizard_mcp", "pf2e_cache", "pf2e_policy",

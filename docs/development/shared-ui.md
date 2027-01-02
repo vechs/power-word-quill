@@ -20,6 +20,24 @@ Use **Quick navigation** from the header or phone menu, or press **Ctrl+K** (**�
 
 The keyboard **Skip to content** button moves past repeated campaign navigation in the browser and GPUI reading view. It stays hidden during sign-in and modal dialogs. Check it with `node tests/studio/session-actions.mjs` after the hybrid build. Check reduced motion with the browser preference enabled.
 
+## Render plugin account pages
+
+A signed-in account can open a plugin under **Preferences → General** in the hybrid browser, **Preferences** on desktop, or **Settings → PWQ Server** on Android. The classic fallback, local demo, offline library and read-only iOS simulator do not include a plugin editor.
+
+The server exposes enabled account pages with the account settings snapshot. `quill_design::plugins::account_pages` projects those plain JSON descriptions into a bounded set of known components. Only the server runs plugin business logic such as a WASI transform. Native hosts never install downloaded code, start a WASI engine, load a web view or interpret plugin HTML.
+
+| Host | Display and input |
+| --- | --- |
+| Desktop | `quill_ui::Controls` draws GPUI rows, toggles and selects. The desktop text field handles editing and focus. |
+| Android | The same GPUI controls use touch targets. Text editing opens the native keyboard. Replies belong to the current editor and are discarded after leaving it. |
+| Hybrid browser | `quill_portal` produces labelled controls for the existing Preferences renderer. The host uses normal keyboard and pointer input. |
+
+A plugin can publish information and forms with toggles, fixed choices and single-line text. Existing plan and subscription declarations refer to the host's managed Plan workflow. They create no extra checkout buttons and cannot provide payment destinations. A plugin can compose these controls without a client update. A new control kind requires a new shared Rust variant, server validation, host renderers and parity tests. Older clients skip pages with unsupported controls and keep other pages usable.
+
+**Save** posts only the declared values, plugin version and page revision to the current server. Never collect credentials in plugin fields. If saving fails, reload the account settings before editing again. The server checks the active installation, user and revision. Plugin changes do not save the rest of an open Preferences draft.
+
+Run `node tests/studio/plugins.mjs --firefox --capture` with a rebuilt hybrid portal and server. The disposable database uses the example reading plugin. Check the 1200 and 390 pixel Chromium captures and Firefox capture in `dist/review/`. Firefox opens a new session to verify the previous save. Exercise the desktop renderer's draft test with `cargo test -p power-word-quill native_forms_are_independent`, the mobile keyboard lifecycle with `cargo test --manifest-path crates/quill_mobile/Cargo.toml plugin_keyboard_reply` and the TLS client fixture with `cargo test -p quill_sync --features server-client account_preferences`.
+
 ## Check navigation and handoffs
 
 The shared registry in `crates/quill_design/src/navigation/pages.rs` defines each page’s label, glyph, host support, access requirement and route. The Knowledge parent can resume a child. It has no independent history entry. The server has a separate allowlist so unknown URLs cannot silently open the application. Test under a prefix as well as at the root.

@@ -37,6 +37,7 @@ on:
       - 'crates/quill_intelligence/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
+      - 'plugins/**'
       - 'deployment/**'
       - '.github/workflows/server-checks.yml'
       - '.github/workflows/server-images.yml'
@@ -70,6 +71,7 @@ on:
       - 'crates/quill_intelligence/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
+      - 'plugins/**'
       - 'deployment/**'
       - '.github/workflows/server-checks.yml'
       - '.github/workflows/server-images.yml'
@@ -135,7 +137,7 @@ jobs:
       - name: Prepare PostgreSQL and Rust
         run: |
           version=$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)
-          rustup toolchain install "$version" --profile minimal --component rustfmt,clippy --no-self-update
+          rustup toolchain install "$version" --target wasm32-unknown-unknown --profile minimal --component rustfmt,clippy --no-self-update
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends age postgresql libpq-dev python3-cryptography python3-yaml

@@ -65,6 +65,10 @@ impl App {
             if self.accounts.saving.is_some() {
                 return;
             }
+            if let Some(key) = action.strip_prefix("a:plugin:") {
+                self.plugin_action(key);
+                return;
+            }
             if let Some(page) = action.strip_prefix("a:pref-tab:") {
                 if page == "plan" {
                     if self.has_plan() {
@@ -299,6 +303,10 @@ impl App {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
         }
+        if tag == "a:plugin-saved" {
+            self.plugin_response(false);
+            return;
+        }
         if tag.starts_with("a:capabilities:") || tag == "a:plan-location" {
             self.plan_error(tag);
             return;
@@ -374,6 +382,7 @@ impl App {
     }
     pub(crate) fn accounts_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            "a:plugin-saved" => self.plugin_response(data["saved"] == true),
             t if t.starts_with("a:capabilities:") || t == "a:plan-location" => {
                 self.plan_reply(t, data)
             }

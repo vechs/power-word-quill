@@ -478,7 +478,8 @@ impl Reader {
         if let Some((token, result)) = input.as_ref()
             && {
                 let value = result.as_ref().ok().map(|(text, _)| text.as_str());
-                self.accept_wizard(*token, value)
+                self.accept_plugin_input(*token, value)
+                    || self.accept_wizard(*token, value)
                     || self.accept_review_search(*token, value)
                     || self.accept_question(*token, value)
             }

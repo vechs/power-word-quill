@@ -1,0 +1,133 @@
+"""Non-commercial provider contract and scope regression with synthetic data only."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+
+from accounts import api
+from media import database, server, uid
+
+outgoing = secrets.token_hex(24)
+callback = secrets.token_hex(24)
+requests = []
+
+
+class Provider(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def respond(self, value):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+
+    def do_GET(self):
+        assert self.path == "/v1/health"
+        assert self.headers["Authorization"] == "Bearer "+outgoing
+        self.respond({"api": 1, "status": "ok"})
+
+    def do_POST(self):
+        assert self.headers["Authorization"] == "Bearer "+outgoing
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert set(body) == {"account"}
+        requests.append((self.path, body["account"]))
+        if self.path == "/v1/policy":
+            self.respond(dict(version=1,revision=time.time_ns(),valid_until="2099-01-01T00:00:00Z",
+                tier="Synthetic",rates=[],allowances={"storage.bytes": 9000, "campaigns.owned": 1,
+                "models.monthly_bytes": 0, "models.monthly_usd_micros": 0},
+                capabilities={"developer.api": False, "hosted.mcp": False, "managed.relay": True}))
+        elif self.path == "/v1/checkout/Annual":
+            self.respond({"url":"https://checkout.stripe.com/c/pay/fixture"})
+        elif self.path == "/v1/portal":
+            self.respond({"url":"https://billing.stripe.com.example.invalid/"})
+        else:
+            self.send_error(404)
+
+
+with tempfile.TemporaryDirectory() as temp, database() as env:
+    root = Path(temp)
+    def sql(statement):
+        return subprocess.check_output(["psql","-XqAt","-v","ON_ERROR_STOP=1",env["PWQ_DATABASE_URL"],
+                                        "-c",statement], text=True).strip()
+
+    with server(env) as base:
+        login = api(base,"/login",body=dict(username="admin",password=env["PWQ_ADMIN_PASSWORD"]))
+        token, account = login["token"], login["user_id"]
+        wid = api(base,"/workspaces",token)[0]["id"]
+        device = api(base,"/devices",token,dict(label="Fixture"))["token"]
+    sql("SELECT pwq_enable_policy()")
+    registry=root/"plugins.yaml"
+    (root/"plugin.yaml").write_text("""
+apiVersion: plugins.pwq.app/v1
+kind: Plugin
+metadata: {id: sample, name: Example, version: 1.1.0, publisher: PWQ}
+runtime: {type: service}
+provides: [entitlements, billing]
+permissions: [accounts.identity.read, relays.verify]
+""")
+    (root/"out").write_text(outgoing)
+    (root/"callback").write_text(callback)
+    with ThreadingHTTPServer(("127.0.0.1",0),Provider) as provider:
+        threading.Thread(target=provider.serve_forever,daemon=True).start()
+        env["PWQ_PLUGIN_REGISTRY"]=str(registry)
+        registry.write_text(f"""
+directory: {root}
+providers: {{entitlements: sample, billing: sample}}
+installed:
+  - id: sample
+    enabled: true
+    required: true
+    grants: [accounts.identity.read, relays.verify]
+    manifest: plugin.yaml
+    service:
+      endpoint: http://127.0.0.1:{provider.server_port}
+      credentials_file: {root}/out
+      verification_file: {root}/callback
+""")
+        with server(env) as base:
+            assert api(base,"/capabilities",token)["tier"]=="Synthetic"
+            campaigns="/workspaces/"+wid+"/campaigns"
+            api(base,campaigns,token,dict(name="Only campaign"))
+            api(base,campaigns,token,dict(name="One too many"),status=409)
+            cid=sql("SELECT id FROM campaigns")
+            sql(f"""INSERT INTO campaign_relays(workspace_id,campaign_id,revision,relay_url,world,shared,foundry_origin,payer)
+                VALUES ('{wid}','{cid}',3,'https://test.invalid','example',true,'https://world.invalid','{account}')""")
+            check=dict(workspace=wid,campaign=cid,payer=account,revision=3,relay_url="https://test.invalid",
+                       world="example",shared=True,foundry_origin="https://world.invalid")
+            checks=dict(checks=[check,dict(check,revision=4),dict(check,shared=False),dict(check,payer=uid())])
+            path="/plugins/sample/relay-grants"
+            for credential in (token, outgoing, device):
+                api(base,path,credential,checks,status=403)
+            assert api(base,path,callback,checks)=={"active":[True,False,False,False]}
+            sql("UPDATE campaign_relays SET revision=5")
+            assert not any(api(base,path,callback,checks)["active"])
+
+            def pay(path, credential, expected):
+                req=urllib.request.Request(base+"/cloud/"+path, data=b"", headers={"Authorization":"Bearer "+credential})
+                try:
+                    response=urllib.request.urlopen(req,timeout=5)
+                except urllib.error.HTTPError as e:
+                    response=e
+                with response:
+                    assert response.status==expected,(path,response.status)
+                    if expected==200:
+                        assert json.load(response)["url"]=="https://checkout.stripe.com/c/pay/fixture"
+            pay("checkout/Annual",device,403)
+            pay("checkout/Annual",token,200)
+            pay("portal",token,503)
+            assert [r for r in requests if "checkout" in r[0]] == [("/v1/checkout/Annual",account)]
+        # Policy providers without payment routes must not advertise checkout.
+        manifest = root/"plugin.yaml"
+        manifest.write_text(manifest.read_text().replace("entitlements, billing", "entitlements"))
+        registry.write_text(registry.read_text().replace(", billing: sample", ""))
+        with server(env) as base:
+            assert api(base,"/capabilities",token)["capabilities"]["billing"] is False
+            assert "managed_billing" not in api(base,"/account/settings",token)
+            pay("checkout/Annual",token,404)
+        provider.shutdown()
+print("Provider billing identity, capacity, outbound redirect and scoped relay decisions passed")

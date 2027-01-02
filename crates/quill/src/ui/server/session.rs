@@ -1,6 +1,7 @@
 //! Desktop account preferences. Credential changes require browser sign-in.
 use super::*;
 use library::Audience;
+mod plugins;
 mod profile;
 mod usage;
 pub(super) use profile::Appearance;
@@ -14,6 +15,8 @@ struct Preferences {
     username: String,
     #[serde(default)]
     managed_billing: bool,
+    #[serde(default)]
+    plugins: serde_json::Value,
     display_name: String,
     default_visibility: Audience,
     version: u64,
@@ -33,6 +36,7 @@ pub(in crate::ui) struct Personal {
     saving: bool,
     scope: Arc<AtomicBool>,
     usage: Option<usage::Usage>,
+    plugin: Option<plugins::Editor>,
     id: Uuid,
 }
 
@@ -112,6 +116,7 @@ impl Desktop {
                             saving: false,
                             scope: Arc::clone(&stop),
                             usage: None,
+                            plugin: None,
                             id: Uuid::new_v4(),
                         })));
                         cx.notify();
@@ -161,6 +166,9 @@ impl Desktop {
                 None,
             );
         }
+        if let Some(editor) = &form.plugin {
+            return editor.render(form.saving, cx);
+        }
         let mut view = div()
             .flex()
             .flex_col()
@@ -205,6 +213,7 @@ impl Desktop {
                         .on_click(cx.listener(|v, _, _, cx| v.load_usage(cx))),
                 );
             }
+            view = view.children(self.plugin_buttons(form, cx));
             tr("Preferences")
         } else {
             view = view.child(label(tr("Display name"))).child(input(
@@ -236,7 +245,11 @@ impl Desktop {
         else {
             return;
         };
-        if f.saving || f.usage.is_some() || !Arc::ptr_eq(&f.scope, &self.server.stop) {
+        if f.saving
+            || f.plugin.is_some()
+            || f.usage.is_some()
+            || !Arc::ptr_eq(&f.scope, &self.server.stop)
+        {
             return;
         }
         f.saving = true;

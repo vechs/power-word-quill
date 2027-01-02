@@ -227,6 +227,7 @@ mod tests {
             display_name: "Robin".into(),
             username: "robin".into(),
             managed_billing: false,
+            plugins: serde_json::Value::Null,
             default_visibility: Audience::Private,
             version: 11,
             preferences,

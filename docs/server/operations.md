@@ -117,6 +117,15 @@ A lock timeout rolls back the entire batch. Schedule one maintenance runner for 
 
 ## Operator dashboard
 
+Open **Plugins** to review the installed versions, runtime, availability and
+pending event counts. This section stays hidden on installations without plugins.
+Observers have read-only access. Operators can confirm **Pause** or **Resume**
+for an optional plugin across the entire instance. Required plugins remain under
+deployment control. Refresh the dashboard after a lost response before deciding
+whether a change is still needed. Reapply `deployment/operator.sql` after migrating
+an existing writer to grant the two restricted functions. The anonymous trend
+export excludes the plugin inventory.
+
 **Recent health** compares writer utilisation, ready pools and waiting jobs across the last 20 successful checks since unlock. The latest check appears first. Flags mark writer use at or above 90% and unavailable pools. Focus the history table and use Page Down to inspect older readings without scrolling past Support tools. Locking the dashboard clears this history. Exports contain only the current snapshot.
 
 The visible console rechecks aggregate health every 30 seconds and when it returns to the foreground. The refresh icon checks immediately. Background reads never submit a support action or keep an idle login alive. Look up records again for updated details.

@@ -1,7 +1,7 @@
 //! WASI Preview 1 command subset. The only descriptors are one bounded
 //! stdin and stdout. No process environment, guest paths, time or sockets.
 use wasmi::{
-    Caller, Config, Engine, Error, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
+    Caller, Config, Engine, Error, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, ValType,
 };
 
 const MAX: usize = 64 * 1024;
@@ -69,10 +69,25 @@ pub(super) fn compile(bytes: &[u8]) -> Result<Module, Error> {
     let mut config = Config::default();
     config.consume_fuel(true);
     let module = Module::new(&Engine::new(&config), bytes)?;
+    let signature = |ty: &wasmi::ExternType, args: &[ValType], results: &[ValType]| {
+        ty.func()
+            .is_some_and(|f| f.params() == args && f.results() == results)
+    };
     if module.imports().any(|item| {
         item.module() != "wasi_snapshot_preview1"
-            || !matches!(item.name(), "fd_read" | "fd_write" | "proc_exit")
-    }) || module.get_export("_start").is_none()
+            || !match item.name() {
+                "fd_read" | "fd_write" => signature(item.ty(), &[ValType::I32; 4], &[ValType::I32]),
+                "proc_exit" => signature(item.ty(), &[ValType::I32], &[]),
+                _ => false,
+            }
+    }) || !module
+        .get_export("_start")
+        .is_some_and(|ty| signature(&ty, &[], &[]))
+        || (module.imports().any(|item| item.name().starts_with("fd_"))
+            && !matches!(
+                module.get_export("memory"),
+                Some(wasmi::ExternType::Memory(_))
+            ))
     {
         return Err(Error::new("Invalid transform imports or entry point"));
     }
@@ -125,4 +140,24 @@ pub(super) fn invoke(module: &Module, input: Vec<u8>) -> Result<String, Error> {
         return Err(e);
     }
     String::from_utf8(store.into_data().output).map_err(|_| Error::new("Expected UTF-8"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fuel_stops_an_unbounded_guest() {
+        // (module (func (export "_start") (loop br 0)))
+        let bytes = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x0a\x01\x06_start\0\0\x0a\x09\x01\x07\0\x03\x40\x0c\0\x0b\x0b";
+        let guest = compile(bytes).expect("valid command");
+        assert!(invoke(&guest, vec![]).is_err());
+        assert!(invoke(&guest, vec![0; MAX + 1]).is_err());
+    }
+
+    #[test]
+    fn rejects_a_start_function_with_arguments() {
+        let bytes = b"\0asm\x01\0\0\0\x01\x05\x01\x60\x01\x7f\0\x03\x02\x01\0\x07\x0a\x01\x06_start\0\0\x0a\x04\x01\x02\0\x0b";
+        assert!(compile(bytes).is_err());
+    }
 }

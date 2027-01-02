@@ -151,4 +151,8 @@ CREATE OR REPLACE FUNCTION pwq_ops.overview() RETURNS jsonb LANGUAGE sql
 $$;
 REVOKE ALL ON FUNCTION pwq_ops.overview() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION pwq_ops.overview() TO pwq_operator,pwq_observer;
+-- Operators can provision before enabling any extension. An observer never
+-- obtains the pause function, and neither role receives table access.
+GRANT EXECUTE ON FUNCTION public.pwq_plugin_status() TO pwq_operator,pwq_observer;
+GRANT EXECUTE ON FUNCTION public.pwq_plugin_pause(text,boolean) TO pwq_operator;
 COMMIT;

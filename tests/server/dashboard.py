@@ -127,7 +127,7 @@ def test(browser=False, bench=False):
         observer=dict(env,PWQ_DATABASE_URL=db["PWQ_DATABASE_URL"].replace("test@", "pwq_observer@"))
         assert sql(observer,"SELECT has_function_privilege('pwq_ops.support(text,uuid,uuid,bigint,bigint)','EXECUTE')")=="f"
         with server(observer,"--dashboard") as monitor:
-            for op,expected in (("overview",200),("account",403),("sweep",403),("recovery",403)):
+            for op,expected in (("overview",200),("account",403),("sweep",403),("recovery",403),("pause-plugin",403),("resume-plugin",403)):
                 req=Request(monitor+"/action",json.dumps({"op":op}).encode(),headers={
                     "Content-Type":"application/json","Origin":monitor,"Authorization":"Bearer "+token})
                 try:
@@ -163,7 +163,11 @@ def test(browser=False, bench=False):
             api("overview",403,key="x"*64)
             api("overview",403,origin="https://example.invalid")
             api("transcript",400)
+            api("pause-plugin",400,plugin="synthetic")
+            api("resume-plugin",400,plugin="../unsafe",confirm="resume-plugin")
+            api("pause-plugin",409,plugin="not-installed",confirm="pause-plugin")
             overview=api("overview")
+            assert isinstance(overview["plugins"], list)
             assert overview["catalogue"]["pending"]==[dict(license="ORC",publication="Synthetic volume",reason="labels",count=3)]
             assert "DO_NOT_DISCLOSE" not in json.dumps(overview)
             mail=next(row for row in overview["configuration"] if row["name"]=="Email")

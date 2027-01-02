@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 mod delivery;
 mod guest;
 mod manifest;
+mod relay_grants;
 
 static PLUGINS: OnceLock<Vec<Plugin>> = OnceLock::new();
 static WORK: Semaphore = Semaphore::const_new(8);
@@ -18,6 +19,7 @@ const STALE: ApiError = ApiError(
 struct Service {
     origin: String,
     key: String,
+    verification: Option<String>,
     client: reqwest::Client,
 }
 struct Plugin {
@@ -37,6 +39,10 @@ struct Plugin {
 fn all() -> &'static [Plugin] {
     PLUGINS.get().map_or(&[], Vec::as_slice)
 }
+pub(super) fn billing() -> bool {
+    all().iter().any(|p| p.billing)
+}
+
 impl Service {
     async fn request(&self, path: &str, body: Option<&Value>) -> ApiResult<Value> {
         let url = format!("{}/v1/{path}", self.origin);
@@ -189,7 +195,8 @@ pub(super) async fn pages(pool: &PgPool, user: Uuid) -> ApiResult<Value> {
     if !all().iter().any(|p| !p.pages.is_empty()) {
         return Ok(json!([]));
     }
-    let data:Vec<(String,String,Option<String>,Option<i64>,Option<Value>)>=sqlx::query_as(
+    type Row = (String, String, Option<String>, Option<i64>, Option<Value>);
+    let data:Vec<Row>=sqlx::query_as(
         "SELECT i.id,i.version,s.page,s.revision,s.settings FROM pwq_plugins.installed i LEFT JOIN pwq_plugins.preferences s ON
         i.id=s.plugin AND i.version=s.version AND s.account=$1 WHERE i.enabled AND NOT i.paused")
         .bind(user).fetch_all(pool).await?;
@@ -241,9 +248,9 @@ async fn save(
     sqlx::query("SELECT id FROM pwq_plugins.installed WHERE id=$1 AND version=$2 AND enabled AND NOT paused FOR SHARE")
         .bind(&id).bind(&save.version).fetch_one(&mut *tx).await?;
     let result=sqlx::query("INSERT INTO pwq_plugins.preferences AS x(account,plugin,page,version,revision,settings)
-       SELECT $1,$2,$3,$4,1,$5 WHERE $6::bigint=0 OR EXISTS(SELECT FROM pwq_plugins.preferences WHERE account=$1 AND plugin=$2 AND page=$3)
-       ON CONFLICT(account,plugin,page) DO UPDATE SET revision=$6+1,settings=excluded.settings,version=excluded.version
-       WHERE (x.version=excluded.version AND x.revision=$6) OR (x.version<>excluded.version AND $6=0)")
+       SELECT $1,$2,$3,$4,1,$5 WHERE $6::bigint=0 OR EXISTS(SELECT FROM pwq_plugins.preferences WHERE account=$1 AND plugin=$2 AND page=$3 AND version=$4)
+       ON CONFLICT(account,plugin,page,version) DO UPDATE SET revision=$6+1,settings=excluded.settings
+       WHERE x.revision=$6")
         .bind(user.id).bind(&id).bind(&page).bind(save.version).bind(save.values).bind(save.revision).execute(&mut *tx).await?;
     if result.rows_affected() != 1 {
         return Err(STALE);
@@ -303,6 +310,9 @@ async fn transform(
 async fn payment(state: AppState, user: User, path: &str, host: &str) -> ApiResult<Response> {
     user.account()?;
     let p = all().iter().find(|p| p.billing).ok_or(MISSING)?;
+    // Match the existing direct-login billing boundary, including QR sessions.
+    if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM devices WHERE id=$1 AND user_id=$2 AND is_login AND approved_by IS NULL AND NOT browser_qr AND expires>clock_timestamp())")
+        .bind(user.device).bind(user.id).fetch_one(&state.pool).await?{return Err(DENIED)}
     p.active(&state.pool).await?;
     let result = p
         .remote
@@ -355,6 +365,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/plugins/{plugin}/pages/{page}", post(save))
         .route("/plugins/{plugin}/transform", post(transform))
+        .route("/plugins/{plugin}/relay-grants", post(relay_grants::verify))
 }
 pub(super) fn payments() -> Router<AppState> {
     Router::new()

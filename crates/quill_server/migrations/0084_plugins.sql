@@ -9,7 +9,7 @@ CREATE TABLE pwq_plugins.installed(
 CREATE TABLE pwq_plugins.preferences(
  account uuid REFERENCES public.users ON DELETE CASCADE,
  plugin text REFERENCES pwq_plugins.installed,page text,version text NOT NULL, revision bigint NOT NULL,
- settings jsonb NOT NULL, PRIMARY KEY(account,plugin,page)
+ settings jsonb NOT NULL, PRIMARY KEY(account,plugin,page,version)
 );
 CREATE TABLE pwq_plugins.delivery(
  plugin text REFERENCES pwq_plugins.installed, event uuid, kind text NOT NULL, data jsonb NOT NULL,

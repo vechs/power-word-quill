@@ -6,6 +6,7 @@ function lock(){
     key=''; generation++; refreshId++; clearTimeout(idle)
     snapshot=null
     catalogue(null)
+    plugins([],false)
     el('configuration').open=false
     el('features').replaceChildren()
     el('export').disabled=true
@@ -38,7 +39,7 @@ async function send(payload,background=false){
         if(r.status===403){lock();el('notice').textContent='Check your key and loopback address.';return}
         if(!r.ok){
             if(background)return
-            el('notice').textContent=({404:'No matching record.',409:'The limit changed. Look up the workspace again.',
+            el('notice').textContent=({404:'No matching record.',409:payload.plugin?'Check plugin status before trying again.':'The limit changed. Look up the workspace again.',
                 429:'Please wait before trying again.'})[r.status] || 'Request unsuccessful. Refresh before retrying.'
             return
         }
@@ -204,7 +205,38 @@ function catalogue(data){
     if(c)listBooks()
     else el('catalogue-list').replaceChildren()
 }
+function plugins(entries,support){
+    const section=el('plugins'),list=el('plugin-list')
+    section.hidden=Array.isArray(entries)&&!entries.length
+    if(section.hidden)section.open=false
+    const prior=document.activeElement?.dataset.plugin
+    list.replaceChildren()
+    if(!Array.isArray(entries)){
+        list.textContent='Status unavailable. Check operator grants and the writer schema.'
+        return
+    }
+    for(const plugin of entries){
+        const item=node('div',''),info=node('div','')
+        info.append(node('strong',plugin.name+' · '+plugin.version),
+            node('small',[plugin.id,plugin.runtime,plugin.state,plugin.pending+' pending',plugin.required?'Required':'Optional'].join(' · ')))
+        item.append(info)
+        if(support&&plugin.required===false){
+            const resume=plugin.state==='paused'
+            const action=resume?'Resume':'Pause'
+            const button=node('button',action)
+            button.dataset.plugin=plugin.id
+            button.setAttribute('aria-label',action+' '+plugin.name)
+            button.onclick=()=>confirmAction(action+' '+plugin.name+'?',
+                resume?'Resume this plugin for all accounts on this instance.':'Pause this optional plugin for all accounts on this instance.',
+                {op:resume?'resume-plugin':'pause-plugin',plugin:plugin.id})
+            item.append(button)
+        }
+        list.append(item)
+        if(prior===plugin.id)item.querySelector('button')?.focus({preventScroll:true})
+    }
+}
 function health(data){
+    plugins(data.plugins,data.support)
     catalogue(data.catalogue)
     const features=el('features')
     features.replaceChildren()
@@ -300,6 +332,7 @@ function confirmAction(title,warning,payload){
         if(ticket!==generation||dialog.returnValue!=='yes')return
         reset()
         const result=await send({...payload,confirm:payload.op})
+        if(payload.plugin&&key)await refresh(true)
         if(result){
             el('notice').textContent=payload.op==='recovery'?'Request accepted. Eligible accounts receive a code by email.':
                 'Completed. Records affected · '+result.affected

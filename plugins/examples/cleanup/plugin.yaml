@@ -1,0 +1,6 @@
+apiVersion: plugins.pwq.app/v1
+kind: Plugin
+metadata: {id: cleanup, name: Trim spaces, version: 1.0.0, publisher: PWQ examples}
+runtime: {type: wasi, module: cleanup.wasm}
+permissions: [input.transform]
+provides: [transform]
