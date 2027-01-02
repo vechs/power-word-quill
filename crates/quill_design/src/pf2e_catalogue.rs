@@ -151,8 +151,11 @@ pub fn component(
     Some((key, row))
 }
 
-fn casting(items: &[Value], draft: &mut Value, missing: &mut Vec<String>) {
-    let ritual = json!({"name":"Rituals","mode":"ritual","dc":0,"attack":0});
+fn casting(source: &Value, draft: &mut Value, missing: &mut Vec<String>) {
+    let items = list(&source["items"]);
+    // Rituals use an actor-level DC, independent of the other casting entries.
+    let dc = number(&source["ritual_dc"], 1, 100).unwrap_or_default();
+    let ritual = json!({"name":"Rituals","mode":"ritual","dc":dc,"attack":0});
     let mut assigned = vec![false; items.len()];
     for entry in items
         .iter()
@@ -187,7 +190,17 @@ fn casting(items: &[Value], draft: &mut Value, missing: &mut Vec<String>) {
             if slots.len() <= i {
                 slots.resize(i + 1, 0);
             }
-            slots[i] = number(&slot["max"], 0, 99).unwrap_or_default();
+            let capacity = number(&slot["max"], 0, 99).or_else(|| {
+                let raw = slot["max"].as_str()?;
+                (raw.len() <= 2 && raw.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| raw.parse().ok())
+                    .flatten()
+            });
+            if let Some(max) = capacity {
+                slots[i] = max;
+            } else {
+                missing.push(format!("{title} · slot capacity"));
+            }
             if mode == "prepared" {
                 for id in list(&slot["prepared"]) {
                     if let Some(id) = id.as_u64() {
@@ -228,7 +241,9 @@ fn casting(items: &[Value], draft: &mut Value, missing: &mut Vec<String>) {
                     push(rank, Some(n));
                 }
             } else if let Some(rank) = number(&spell["rank"], 0, 10) {
-                push(rank, spell["uses"].as_u64());
+                if spell["uses"].is_null() || number(&spell["uses"], 1, 100).is_some() {
+                    push(rank, spell["uses"].as_u64());
+                }
             }
             if spell["special"] == true {
                 missing.push(format!("{label} · heightening"));
@@ -237,7 +252,7 @@ fn casting(items: &[Value], draft: &mut Value, missing: &mut Vec<String>) {
         if !chosen.is_empty() {
             missing.push(format!("{title} · unresolved slots"));
         }
-        if mode != "ritual" || row["spells"].is_array() {
+        if mode != "ritual" || dc > 0 || row["spells"].is_array() {
             add(draft, "spellcasting", row, missing);
         }
     }
@@ -285,7 +300,20 @@ fn defenses(v: &Value, d: &mut Value, missing: &mut Vec<String>) {
                     row["range"] = item["range"].clone();
                 }
             } else if key != "immunities" {
-                row["value"] = item["value"].clone();
+                let max = if key == "speeds" {
+                    if !matches!(kind, "fly" | "swim" | "climb" | "burrow") {
+                        missing.push(kind.to_owned());
+                        continue;
+                    }
+                    500
+                } else {
+                    999
+                };
+                let Some(amount) = number(&item["value"], 1, max) else {
+                    missing.push(kind.to_owned());
+                    continue;
+                };
+                row["value"] = json!(amount);
             }
             add(d, key, row, missing);
         }
@@ -380,7 +408,7 @@ pub fn project(v: &Value, accept: fn(&Value) -> bool) -> Option<Value> {
             }
             defenses(v, &mut d, &mut missing);
             let items = list(&v["items"]);
-            casting(items, &mut d, &mut missing);
+            casting(v, &mut d, &mut missing);
             for item in items {
                 if matches!(text(&item["type"]), "spellcastingEntry" | "spell") {
                     continue;
@@ -403,4 +431,28 @@ pub fn project(v: &Value, accept: fn(&Value) -> bool) -> Option<Value> {
         return None;
     }
     Some(json!({"draft":d,"omitted":missing}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn report_unsupported_variants_without_blocking_the_other_components() {
+        let npc = json!({
+            "name":"Watcher", "type":"npc","level":2,"hp":10,"ac":14,
+            "perception":5,"fortitude":3,"reflex":4,"will":5,
+            "speeds":[{"type":"swim","value":10},{"type":"Paddler","value":10}],
+            "weaknesses":[{"type":"fire","value":0},{"type":"cold","value":5}],
+            "ritual_dc":48,
+            "items":[{"type":"spell","name":"Stars","ritual":true,"rank":4,"uses":100}]
+        });
+        let result = project(&npc, |_| false).expect("valid base stats");
+        let draft = &result["draft"];
+        assert_eq!(draft["speeds"], json!([{"name":"swim","value":10}]));
+        assert_eq!(draft["weaknesses"], json!([{"name":"cold","value":5}]));
+        assert_eq!(result["omitted"], json!(["fire", "Paddler"]));
+        assert_eq!(draft["spellcasting"][0]["dc"], 48);
+        assert_eq!(draft["spellcasting"][0]["spells"][0]["uses"], 100);
+    }
 }

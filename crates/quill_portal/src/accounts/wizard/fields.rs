@@ -162,7 +162,7 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
         "spell" => &[
             ("name", "Spell name", Text("")),
             ("rank", "Rank", Number(0, 10, 1)),
-            ("uses", "Uses", OptionalNumber(1, 99)),
+            ("uses", "Uses", OptionalNumber(1, 100)),
         ],
         "trait" => &[("name", "Trait", Text(""))],
         "language" => &[("name", "Language", Text(""))],

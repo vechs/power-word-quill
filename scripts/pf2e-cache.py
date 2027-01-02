@@ -26,7 +26,7 @@ PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shi
 FORMAT = 6
 PROJECTION = "reviewed-content-v1"
 # Bump when the generated mechanics change independently of either reader format.
-MECHANICS_REVISION = 2
+MECHANICS_REVISION = 3
 MAX_LIST = 256
 KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
 # Match the public draft contract. Never use the first damage roll as a stand-in
@@ -579,7 +579,7 @@ def defenses(data, add, skip, archive):
                 archive(name, group, entry)
 
 
-def casting_entry(item):
+def casting_entry(item, skip):
     system = item["system"]
     mode = system["prepared"]["value"]
     tradition = system["tradition"]["value"]
@@ -597,7 +597,15 @@ def casting_entry(item):
             raise ValueError
         rank = int(key[4:])
         slots.extend([0] * (rank + 1 - len(slots)))
-        slots[rank] = number(slot["max"], 0, 99)
+        # Older v14 packs can omit the capacity on a stale slot or store it
+        # as decimal text. Never invent uses from the remaining daily value.
+        maximum = slot.get("max")
+        if isinstance(maximum, str) and re.fullmatch(r"[0-9]{1,2}", maximum):
+            maximum = int(maximum)
+        if maximum is None:
+            skip(row["name"] + " · slot capacity")
+            maximum = 0
+        slots[rank] = number(maximum, 0, 99)
         if mode == "prepared":
             for chosen in slot.get("prepared", []):
                 if chosen.get("id"):
@@ -608,7 +616,8 @@ def casting_entry(item):
     return row, prepared
 
 
-def spellcasting(items, add, skip, archive):
+def spellcasting(doc, add, skip, archive):
+    items = doc["items"]
     entries = {}
     rituals = dict(name="Rituals", mode="ritual", dc=0, attack=0)
     for item in items:
@@ -620,7 +629,7 @@ def spellcasting(items, add, skip, archive):
             key = item["_id"]
             if not isinstance(key, str) or not key or key in entries:
                 raise ValueError
-            entries[key] = casting_entry(item)
+            entries[key] = casting_entry(item, skip)
             if item["system"]["prepared"].get("flexible"):
                 archive(name, "casting", {"flexible": True})
         except INVALID:
@@ -652,7 +661,7 @@ def spellcasting(items, add, skip, archive):
             for rank, uses in ranks.items():
                 spell = dict(name=name, rank=rank)
                 if uses is not None:
-                    spell["uses"] = number(uses, 1, 99)
+                    spell["uses"] = number(uses, 1, 100)
                 if len(entry.get("spells", ())) >= MAX_LIST:
                     raise ValueError
                 entry.setdefault("spells", []).append(spell)
@@ -664,7 +673,14 @@ def spellcasting(items, add, skip, archive):
         if unmatched:
             skip(entry["name"])
         add("spellcasting", entry, entry["name"])
-    if "spells" in rituals:
+    # Some actors define a ritual DC without listing any individual rituals.
+    try:
+        dc = doc["system"].get("spellcasting", {}).get("rituals", {}).get("dc")
+        if dc is not None:
+            rituals["dc"] = number(dc, 0, 100)
+    except INVALID:
+        skip("Ritual DC")
+    if "spells" in rituals or rituals["dc"]:
         add("spellcasting", rituals, rituals["name"])
 
 
@@ -741,7 +757,7 @@ def monster_components(doc, draft, omitted, glossary, targets):
                                                  condition=label(special["label"], 160)), name)
                 except INVALID:
                     skip(name)
-    spellcasting(doc["items"], add, skip, archive)
+    spellcasting(doc, add, skip, archive)
     details = data['details']
     descriptions = [(draft, details.get("publicNotes") or details.get("blurb"), 3000)]
     for item in doc["items"]:

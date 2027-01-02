@@ -259,7 +259,7 @@ impl Spellcasting {
             && self.spells.iter().all(|spell| {
                 plain(&spell.name, false)
                     && spell.rank <= 10
-                    && spell.uses.is_none_or(|uses| (1..=99).contains(&uses))
+                    && spell.uses.is_none_or(|uses| (1..=100).contains(&uses))
             })
     }
 }

@@ -396,6 +396,36 @@ class PackTests(unittest.TestCase):
         self.assertEqual(casts[3]["spells"], [dict(name="Glow", rank=3, uses=2), dict(name="Glow", rank=1, uses=1)])
         self.assertEqual(casts[4], dict(name="Rituals", mode="ritual", dc=0, attack=0, spells=[dict(name="Tide", rank=5)]))
 
+        innate = next(i for i in npc["items"] if i.get("_id") == "private-spell")
+        innate["system"]["location"]["uses"]["max"] = 100
+        self.assertEqual(cache["project"](npc)["draft"]["spellcasting"][0]["spells"][0]["uses"], 100)
+        npc["system"]["spellcasting"] = {"rituals": {"dc": 48}}
+        self.assertEqual(cache["project"](npc)["draft"]["spellcasting"][-1]["dc"], 48)
+        for invalid in (True, -1, 101, "48"):
+            npc["system"]["spellcasting"]["rituals"]["dc"] = invalid
+            row = cache["project"](npc)
+            self.assertIn("Ritual DC", row["omitted"])
+            self.assertEqual(row["draft"]["spellcasting"][-1]["dc"], 0)
+
+    def test_incomplete_slot_capacity_keeps_other_spells_without_inventing_uses(self):
+        npc = self.monster()
+        npc["items"].extend([
+            dict(type="spellcastingEntry", name="Magic", _id="entry",
+                 system=dict(prepared=dict(value="spontaneous"), tradition=dict(value="arcane"),
+                             spelldc=dict(dc=18, value=7), slots={"slot1": {"max":"4"}, "slot2": {"value":3}})),
+            dict(type="spell", name="Tide", system=dict(level=dict(value=1), location=dict(value="entry")))])
+        result = cache["project"](npc)
+        row = result["draft"]["spellcasting"][0]
+        self.assertEqual(row["slots"], [0, 4, 0])
+        self.assertEqual(row["spells"], [dict(name="Tide", rank=1)])
+        self.assertIn("Magic · slot capacity", result["omitted"])
+
+    def test_standalone_ritual_dc(self):
+        npc = self.monster()
+        npc["system"]["spellcasting"] = {"rituals": {"dc": 35}}
+        self.assertEqual(cache["project"](npc)["draft"]["spellcasting"],
+                         [dict(name="Rituals", mode="ritual", dc=35, attack=0)])
+
     def test_defenses_and_movement_are_never_silently_unqualified(self):
         npc = self.monster()
         attr = npc["system"]["attributes"]

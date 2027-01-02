@@ -94,7 +94,7 @@ fn attacks(schema: &mut Value, label: &Value) {
 
 fn spellcasting(label: &Value) -> Value {
     let mut spell = object(json!({"name":label,"rank":number(0,10)}));
-    spell["properties"]["uses"] = number(1, 99);
+    spell["properties"]["uses"] = number(1, 100);
     let mut group = object(
         json!({"name":label,"mode":{"enum":["prepared","spontaneous","innate","focus","ritual"]},
         "dc":number(0,100),"attack":number(-10,60)}),

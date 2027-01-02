@@ -17,6 +17,7 @@ npc = dict(name="Guard 0", type="npc", img="private.webp", system=dict(
     attributes=dict(ac=dict(value=19), hp=dict(max=33), speed=dict(value=25),
                     resistances=[dict(type="fire", value=2)]),
     saves={k:dict(value=7) for k in ["reflex","fortitude","will"]},
+    spellcasting=dict(rituals=dict(dc=48)),
     skills={"stealth":dict(base=11)}), items=[
     dict(type="action",name="Ward",system=dict(actionType=dict(value="reaction"))),
     dict(type="action",name="Step aside",system=dict(actionType=dict(value="free"))),
@@ -26,7 +27,9 @@ npc = dict(name="Guard 0", type="npc", img="private.webp", system=dict(
         damageRolls=dict(hit=dict(damage="1d6",damageType="piercing")))),
     dict(type="spellcastingEntry",name="Arcane",_id="synthetic-id-caster",system=dict(
         prepared=dict(value="prepared"),tradition=dict(value="arcane"),spelldc=dict(dc=18,value=8),
-        slots={f"slot{rank}":dict(max=2,prepared=[dict(id="synthetic-id-spell")]*rank) for rank in (1,2)})),
+        slots={f"slot{rank}":dict(max="2",prepared=[dict(id="synthetic-id-spell")]*rank) for rank in (1,2)})),
+    dict(type="spell",name="Gather",_id="synthetic-ritual",system=dict(level=dict(value=4),
+        location=dict(value="rituals"))),
     dict(type="spell",name="Tide",_id="synthetic-id-spell",system=dict(level=dict(value=1),
         location=dict(value="synthetic-id-caster")))])
 item = dict(name="Key",type="equipment",system=dict(publication=publication,level=dict(value=1),
@@ -47,6 +50,7 @@ entries = [operator(dict(npc,name=f"Guard {i}")) for i in range(count)]
 print("Operator Python projection ms",round(1000*(perf_counter()-start),2))
 print("Operator 20 full entry bytes",len(json.dumps(entries[:20],separators=(",",":")).encode()))
 expected = [entries[0]["draft"],operator(item)["draft"]]
+assert expected[0]["spellcasting"][-1]["dc"] == 48
 assert [p["rules"] for p in expected[0]["passives"]] == [p["rules"] for p in profiles]
 live = json.loads(subprocess.check_output(["node",connector/"tests/bench-catalogue.mjs"],
     input=json.dumps(dict(npc=npc,item=item,count=count)),text=True))
