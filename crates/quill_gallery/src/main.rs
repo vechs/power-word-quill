@@ -1,5 +1,6 @@
 //! Developer-only GPUI gallery. Run with --check to exercise real native
 //! layout in a hidden window without reading campaigns or opening a server.
+mod plugins;
 #[cfg(feature = "screenshots")]
 mod screenshots;
 
@@ -26,6 +27,8 @@ struct Gallery {
     focused: bool,
     hidden: bool,
     player_expanded: bool,
+    plugins_first: bool,
+    preview: plugins::Preview,
     checks: Option<Rc<Cell<usize>>>,
 }
 
@@ -47,6 +50,8 @@ impl Gallery {
             focused: false,
             hidden: false,
             player_expanded: false,
+            plugins_first: std::env::args().any(|arg| arg == "--plugins"),
+            preview: plugins::Preview::new(),
             checks: None,
         }
     }
@@ -72,10 +77,15 @@ impl Gallery {
                     view.light = light;
                     view.contrast = contrast;
                     view.enlarged = enlarged;
+                    view.preview.check(!enlarged);
                     view.checks = Some(Rc::clone(&checks));
                     cx.notify();
                 })
                 .expect("gallery");
+                #[cfg(feature = "screenshots")]
+                let preview = weak
+                    .read_with(cx, |v, _| v.plugins_first)
+                    .expect("gallery mode");
                 cx.update(|window, app| {
                     // Clear any startup hover without moving the user's cursor.
                     #[cfg(feature = "screenshots")]
@@ -84,7 +94,13 @@ impl Gallery {
                     window.draw(app).clear(app);
                     #[cfg(feature = "screenshots")]
                     {
-                        let scene = if contrast {
+                        let scene = if preview && contrast {
+                            "plugins-contrast-125"
+                        } else if preview && light {
+                            "plugins-light-125"
+                        } else if preview {
+                            "plugins-dark-100"
+                        } else if contrast {
                             "graph-contrast-125"
                         } else if light {
                             "light-125"
@@ -377,6 +393,9 @@ impl Render for Gallery {
                             )
                             .child(settings),
                     )
+                    .when(self.plugins_first, |page| {
+                        page.child(self.plugin_panel(p, ui, cx))
+                    })
                     .child(
                         panel(p)
                             .child(ui.heading("Navigation"))
@@ -423,7 +442,10 @@ impl Render for Gallery {
                                 self.icon.path()
                             )))
                             .child(icons),
-                    ),
+                    )
+                    .when(!self.plugins_first, |page| {
+                        page.child(self.plugin_panel(p, ui, cx))
+                    }),
             )
     }
 }

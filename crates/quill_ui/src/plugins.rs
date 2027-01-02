@@ -245,7 +245,11 @@ impl Controls {
                             } else {
                                 Glyph::ChevronRight
                             };
-                            d.child(self.glyph(arrow.path(), metrics::ICON, self.palette.accent))
+                            d.aria_expanded(compare).child(self.glyph(
+                                arrow.path(),
+                                metrics::ICON,
+                                self.palette.accent,
+                            ))
                         })
                         .on_click(move |_, window, cx| invoke(section, window, cx)),
                 );
@@ -255,6 +259,14 @@ impl Controls {
             {
                 panel = panel.child(self.plugin_section(page, section, tr("Available plans")));
                 for offer in &summary.offers {
+                    let details = || {
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .justify_between()
+                    };
                     let mut offer_row = div()
                         .rounded_md()
                         .border_1()
@@ -263,21 +275,27 @@ impl Controls {
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .child(offer.name.clone());
+                        .child(
+                            details()
+                                .child(offer.name.clone())
+                                .children(offer.price.clone()),
+                        );
                     if offer.sandbox {
                         offer_row =
                             offer_row.child(self.caption(tr("Sandbox · Test payments only")));
                     }
-                    if let Some(price) = &offer.price {
-                        offer_row = offer_row.child(price.clone());
-                    }
-                    if let Some(storage) = offer.storage {
-                        offer_row = offer_row
-                            .child(self.caption(format!("{} · {storage} GB", tr("Storage"))));
-                    }
-                    if let Some(count) = &offer.campaigns {
-                        offer_row = offer_row
-                            .child(self.caption(format!("{} · {count}", tr("Owned campaigns"))));
+                    if offer.storage.is_some() || offer.campaigns.is_some() {
+                        offer_row = offer_row.child(
+                            details()
+                                .when_some(offer.storage, |row, n| {
+                                    row.child(self.caption(format!("{} · {n} GB", tr("Storage"))))
+                                })
+                                .when_some(offer.campaigns.as_ref(), |row, n| {
+                                    row.child(
+                                        self.caption(format!("{} · {n}", tr("Owned campaigns"))),
+                                    )
+                                }),
+                        );
                     }
                     panel = panel.child(offer_row);
                 }

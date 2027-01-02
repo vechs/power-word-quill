@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+serde_json.workspace = true
 gpui = { version = "=0.3.0", default-features = false }
 gpui-base = "=1.1.0"
 gpui_platform.workspace = true

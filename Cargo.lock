@@ -4827,6 +4827,7 @@ dependencies = [
  "png",
  "quill_design",
  "quill_ui",
+ "serde_json",
 ]
 
 [[package]]
