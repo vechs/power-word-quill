@@ -233,6 +233,28 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires reviewed drafts from tests/server/pf2e_corpus.py"]
+    fn validate_reviewed_corpus() {
+        use std::io::{BufRead, BufReader};
+        let root = std::path::PathBuf::from(
+            std::env::var_os("PWQ_EDITOR_CORPUS").expect("corpus directory"),
+        );
+        let input =
+            BufReader::new(std::fs::File::open(root.join("reviewed.jsonl")).expect("input"));
+        let mut total = 0;
+        for (index, line) in input.lines().enumerate() {
+            let sample: Value = serde_json::from_str(&line.expect("record")).expect("local corpus");
+            assert!(
+                validate_draft(&sample["entry"]["draft"]).is_ok(),
+                "rejected draft {index}"
+            );
+            total += 1;
+        }
+        assert!(total > 0);
+        println!("{total} reviewed NPC drafts passed server validation");
+    }
+
+    #[test]
     fn wiki_references_are_only_names_in_descriptions() {
         let text = "Uses [[Fireball|Spell]] or [[Dragon’s Breath]].";
         assert!(prose(text));

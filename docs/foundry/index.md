@@ -39,6 +39,14 @@ If your operator offers a separate catalogue, choose **Use operator index** to s
 5. Choose **Use as template**. Rename the creature, check its statistics and review the copied descriptions, casting entries, ranks and uses. Include triggers for reactions when known.
 6. Choose **Save to library** to store an independent copy. If any descriptions are missing, the wizard opens **Actions** and names the first one to complete or remove. The indexed creature stays unchanged. Future index refreshes leave your copy alone.
 
+### Restore a monster from the installed PF2e pack
+
+After updating PWQ, the relay and the connector, reload the GM tab and select the monster template again. Existing drafts and Actors are unchanged. New selections remember the original name and source book when available, even if you rename your monster.
+
+During export the connector looks for a single matching NPC in the GM’s readable PF2e system packs. Check the source shown in Foundry before approving. The installed edition can differ from the index. If the template is missing or ambiguous, the review warns that the export will use ordinary wizard data instead.
+
+For a match, the connector uses the selected creature’s own abilities, gear and spells before looking for generic items. It restores details such as native links, icons, attack effects, spell ranks and prepared slot order. Removed components stay removed. For unchanged public notes, choose **Show on Actor sheet** (the default) or **GM notes only** in the review. An edited monster description goes into GM notes. Check the preview and reject the creation if the visibility or source is wrong.
+
 If an older template shows a bow as melee, ask the operator to [refresh the index](../server/collaboration.md#optional-pf2e-pack-cache), then select the monster again. For a saved copy, verify each strike against the original or its preserved mechanics and enter the range manually. The wizard cannot reliably match older preserved ranges to renamed or reordered attacks.
 
 ### Build a Pathfinder creature or item

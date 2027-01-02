@@ -1641,3 +1641,58 @@ fn presets_can_be_authored_edited_and_removed_individually() {
         json!([rules[0], rules[2], rules[3], rules[4]])
     );
 }
+
+/// Stream the opt-in corpus through the shared editor. Use a private scratch
+/// directory and never print any source data, IDs or generated documents.
+#[test]
+#[ignore = "requires the local v14 corpus from tests/server/pf2e_corpus.py"]
+fn template_corpus_roundtrip() {
+    use std::io::{BufRead, BufReader, BufWriter, Write};
+    let root =
+        std::path::PathBuf::from(std::env::var_os("PWQ_EDITOR_CORPUS").expect("corpus directory"));
+    let input = BufReader::new(std::fs::File::open(root.join("corpus.jsonl")).expect("input"));
+    let mut out = BufWriter::new(
+        std::fs::File::create_new(root.join("reviewed.jsonl")).expect("fresh output"),
+    );
+    let mut total = 0;
+    for (index, line) in input.lines().enumerate() {
+        let mut sample: Value = serde_json::from_str(&line.expect("record")).expect("local corpus");
+        // Model the mandatory manual edit for action templates with no public text.
+        if let Some(actions) = sample["entry"]["draft"]["actions"].as_array_mut() {
+            for action in actions {
+                if s(action, "description").trim().is_empty() {
+                    action["description"] = json!("Synthetic text.");
+                }
+            }
+        }
+        let mut app = open();
+        app.accounts.wizard.data["wizard_template_origin"] = json!(true);
+        app.accounts_action("a:wizard-templates", "");
+        app.accounts_action("a:wizard-find", "");
+        app.accounts_reply(
+            "a:wizard-find",
+            json!({"templates":[sample["entry"]],"page":0,"more":false}),
+        );
+        app.accounts_action("a:wizard-template:0", "");
+        app.accounts_action("a:wizard-use-template", "");
+        app.set("wizard-name", "Synthetic export");
+        let draft = app
+            .wizard_draft()
+            .unwrap_or_else(|_| panic!("projection {index} cannot be saved"));
+        assert!(
+            draft["template_origin"].is_object(),
+            "missing origin at {index}"
+        );
+        app.wizard_edit("monster", &draft);
+        assert!(
+            app.wizard_draft().is_ok_and(|value| value == draft),
+            "edit drift at {index}"
+        );
+        sample["entry"]["draft"] = draft;
+        writeln!(out, "{sample}").expect("record");
+        total += 1;
+    }
+    out.flush().expect("output");
+    assert!(total > 0);
+    println!("{total} templates passed the shared wizard editor");
+}
