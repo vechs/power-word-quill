@@ -138,3 +138,37 @@ pub fn dashboard(location: &str, billing: bool, sections: &[Section]) -> bool {
     }
     !seen.contains(&Binding::Compare) || seen.contains(&Binding::Offers)
 }
+
+/// How to present an authorised page. Inline retains the original host placement.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Presentation {
+    /// Embed in the existing host surface.
+    #[default]
+    Inline,
+    /// A dedicated body with a way back.
+    Workspace,
+    /// An overlay above the current surface.
+    Modal,
+}
+
+/// Host-owned shortcut regions. A shortcut never grants access to its target.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+pub enum Slot {
+    /// Main navigation.
+    Navbar,
+    /// Knowledge sub-navigation.
+    Knowledge,
+    /// Signed-in or local profile menu.
+    AccountMenu,
+}
+
+/// Reject duplicate placement rather than silently shadowing a shortcut.
+pub fn valid_slots(slots: &[Slot]) -> bool {
+    slots.len() <= 3
+        && slots
+            .iter()
+            .enumerate()
+            .all(|(i, s)| !slots[..i].contains(s))
+}

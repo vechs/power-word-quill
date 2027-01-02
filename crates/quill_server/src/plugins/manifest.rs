@@ -95,6 +95,10 @@ pub(super) struct Page {
     location: String,
     icon: String,
     component: String,
+    #[serde(default, skip_serializing_if = "inline")]
+    presentation: schema::Presentation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    navigation: Vec<schema::Slot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -116,6 +120,10 @@ struct Control {
     options: Vec<String>,
 }
 
+fn inline(p: &schema::Presentation) -> bool {
+    *p == schema::Presentation::Inline
+}
+
 fn slug(s: &str) -> bool {
     (1..=48).contains(&s.len())
         && s.bytes()
@@ -128,6 +136,7 @@ fn unique<'a>(it: impl Iterator<Item = &'a str>) -> bool {
 impl Page {
     fn valid(&self, billing: bool) -> bool {
         matches!(self.location.as_str(), "account" | "workspace" | "campaign")
+            && schema::valid_slots(&self.navigation)
             && slug(&self.id)
             && label(&self.title, 64)
             && schema::icon(&self.icon)

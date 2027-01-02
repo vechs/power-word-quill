@@ -3,7 +3,9 @@
 pub mod offers;
 mod schema;
 use crate::{Glyph, usage::AccountUsage};
-pub use schema::Binding as Section;
+mod entry;
+pub use entry::Entry;
+pub use schema::{Binding as Section, Presentation, Slot};
 use serde_json::{Value, json};
 
 impl Section {
@@ -83,6 +85,10 @@ pub struct Page {
     pub text: String,
     /// Fixed host component.
     pub component: Component,
+    /// Requested host surface.
+    pub presentation: Presentation,
+    /// Optional shortcuts in existing menus.
+    pub navigation: Vec<Slot>,
     /// Local, bundled image.
     pub icon: Glyph,
     /// Ordered editable fields.
@@ -177,7 +183,72 @@ impl Control {
     }
 }
 
+/// Check a local definition before supplying any device values.
+pub fn valid_local_page(item: &Value) -> bool {
+    let Some(fields) = item.as_object() else {
+        return false;
+    };
+    if fields.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "id" | "title"
+                | "location"
+                | "component"
+                | "icon"
+                | "text"
+                | "tab"
+                | "presentation"
+                | "navigation"
+                | "controls"
+        )
+    }) || ["text", "icon", "tab"]
+        .iter()
+        .any(|k| fields.get(*k).is_some_and(|v| !v.is_string()))
+    {
+        return false;
+    }
+    let mut page = item.clone();
+    match item["component"].as_str() {
+        Some("information")
+            if !fields.contains_key("controls")
+                && item["text"].as_str().is_some_and(|s| schema::label(s, 512)) => {}
+        Some("form") => {
+            let Some(controls) = item["controls"].as_array() else {
+                return false;
+            };
+            if !controls.iter().all(|c| {
+                c.as_object().is_some_and(|obj| {
+                    obj.keys().all(|k| {
+                        matches!(k.as_str(), "key" | "label" | "type")
+                            || (k == "options" && c["type"] == "select")
+                    })
+                })
+            }) {
+                return false;
+            }
+            page["revision"] = json!(0);
+        }
+        _ => return false,
+    }
+    Page::parse(
+        &json!({"id":"local","name":"Local","version":"1"}),
+        &page,
+        "account",
+    )
+    .is_some()
+}
+
 impl Page {
+    /// Short plain label for menus.
+    pub fn link_title(&self) -> &str {
+        self.tab.as_deref().unwrap_or(&self.title)
+    }
+
+    /// Check placement after the host has authorised this page.
+    pub fn contributes(&self, slot: Slot) -> bool {
+        self.navigation.contains(&slot)
+    }
+
     /// Return only the current plan label for this exact dashboard.
     pub fn plan_tier<'a>(&self, data: &'a Value) -> Option<&'a str> {
         if account_plan(data).as_ref() != Some(self) {
@@ -228,6 +299,21 @@ impl Page {
 
     fn parse(plugin: &Value, item: &Value, location: &str) -> Option<Self> {
         if item["location"] != location {
+            return None;
+        }
+        let presentation = item
+            .get("presentation")
+            .map(serde::Deserialize::deserialize)
+            .transpose()
+            .ok()?
+            .unwrap_or_default();
+        let navigation: Vec<Slot> = item
+            .get("navigation")
+            .map(serde::Deserialize::deserialize)
+            .transpose()
+            .ok()?
+            .unwrap_or_default();
+        if !schema::valid_slots(&navigation) {
             return None;
         }
         let account = location == "account";
@@ -303,6 +389,8 @@ impl Page {
             }
         }
         Some(Self {
+            presentation,
+            navigation,
             plugin: identifier(&plugin["id"])?.into(),
             id: identifier(&item["id"])?.into(),
             version: label(&plugin["version"])?.into(),

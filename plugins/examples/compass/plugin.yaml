@@ -22,3 +22,19 @@ ui:
         - {component: usage-meter, source: campaign.sessions, format: count, title: Available sessions}
         - {component: action, action: campaign.sessions, title: Read transcript}
         - {component: action, action: campaign.notebook, title: Open notebook, icon: book}
+    - id: field-guide
+      title: Field guide
+      icon: book
+      location: account
+      component: information
+      presentation: workspace
+      navigation: [navbar]
+      text: "Write down the next destination, one unanswered question and the person most likely to know the answer."
+    - id: table-tips
+      title: Table tips
+      icon: spark
+      location: account
+      component: information
+      presentation: modal
+      navigation: [knowledge, account-menu]
+      text: "Ask the group which discovery should become a shared journal entry."
