@@ -34,7 +34,7 @@ ui:
       text: "Write down the next destination, one unanswered question and the person most likely to know the answer."
     - id: table-tips
       title: Table tips
-      icon: spark
+      icon: receipt
       extends: hint
       presentation: modal
       navigation: [knowledge, account-menu]

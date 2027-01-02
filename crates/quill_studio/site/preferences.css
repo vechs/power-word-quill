@@ -145,3 +145,24 @@
         & [data-pref-tabs]:has(> :nth-child(5)) {grid-template-columns:repeat(3,minmax(0,1fr))}
     }
 }
+
+/* Keep all four usage readings and the price comparison in the same viewport. */
+#pwq-reader > div [data-preferences]:has(.plan-panel) {
+    width:min(100%,74rem);
+    & .plan-panel {
+        & .plan-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+        & .plan-metric {gap:4px}
+        & .plan-offer {gap:6px}
+        & .plan-offer ul {margin-bottom:4px;line-height:1.45}
+        & .plan-offer .plan-price {color:var(--pwq-text)}
+        @media (width >= 64rem) {
+            & .plan-metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+            & .plan-offer ul:first-of-type {columns:2 13rem;column-gap:2rem}
+            & .plan-offer li {break-inside:avoid}
+            & > button {align-self:flex-start;min-width:15rem}
+        }
+        @media (width < 23rem) {
+            & .plan-metrics {grid-template-columns:1fr}
+        }
+    }
+}

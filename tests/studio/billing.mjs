@@ -77,6 +77,8 @@ await withPreviews(async(url,_,pass)=>{
                         const tabs=[...document.querySelectorAll('[data-pref-tabs] [role=tab]')]
                         return tabs.length===5 && tabs.every(tab=>tab.offsetTop===tabs[0].offsetTop && tab.scrollWidth<=tab.clientWidth)
                     })()`),'All five preference tabs fit at the reference widths')
+                    if(width===1440)assert(await evaluate(`[...document.querySelectorAll(".plan-offer button")].every(button=>button.getBoundingClientRect().bottom<=innerHeight)`),
+                        'Both offer actions should fit in the first screen of the wide synthetic plan')
                     const shot=process.argv.includes('--capture')
                     if(shot){
                         await mkdir('dist/review',{recursive:true})
