@@ -67,10 +67,14 @@ impl App {
         {
             self.fields.retain(|key, _| !key.starts_with("plugin-"));
             self.set("plugin-index", index);
-            self.set("plugin-draft", page.draft_key());
-            for (i, control) in page.controls.iter().enumerate() {
-                self.set(&format!("plugin-{i}"), &control.initial);
-            }
+            self.start_plugin_form(page);
+        }
+    }
+
+    pub(super) fn start_plugin_form(&mut self, page: &Page) {
+        self.set("plugin-draft", page.draft_key());
+        for (i, control) in page.controls.iter().enumerate() {
+            self.set(&format!("plugin-{i}"), &control.initial);
         }
     }
 
@@ -81,6 +85,12 @@ impl App {
             command("Back", "a:plugin:back").disabled(saving),
             text("h1", page.title.clone()).class("pref-title"),
         ];
+        let form = self.plugin_fields(&page, &mut header);
+        Some(group("preferences", vec![row(header), form]))
+    }
+
+    pub(super) fn plugin_fields(&self, page: &Page, header: &mut Vec<Node>) -> Node {
+        let saving = self.get("plugin-saving") == "true";
         let mut options = vec![text("strong", page.publisher.clone()).glyph(page.icon.path())];
         if !page.text.is_empty() {
             options.push(text("p", page.text.clone()));
@@ -107,10 +117,7 @@ impl App {
                     .disabled(saving || page.submission(&values).is_none()),
             );
         }
-        Some(group(
-            "preferences",
-            vec![row(header), group("pref-fields", options)],
-        ))
+        group("pref-fields", options)
     }
 
     pub(super) fn plugin_response(&mut self, success: bool) {

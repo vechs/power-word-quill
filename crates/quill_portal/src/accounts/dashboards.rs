@@ -75,28 +75,32 @@ fn card(page: &Page, name: &str, count: usize, allowed: &[&str]) -> Node {
 }
 
 impl App {
-    pub(super) fn workspace_cards(&self) -> Vec<Node> {
+    pub(super) fn workspace_plugins(&self) -> Vec<Page> {
         if !self.administration_available()
             || !self.workspace_library_available()
             || self.catalog.is_null()
         {
             return vec![];
         }
-        let pages = workspace_pages(self.directory_plugins());
-        if pages.is_empty() {
-            return vec![];
-        }
+        workspace_pages(self.directory_plugins())
+    }
+
+    pub(super) fn workspace_card(&self, page: &Page) -> Node {
         let visible = arr(&self.catalog, "sessions")
             .iter()
             .filter_map(|entry| entry["campaign_id"].as_str())
             .collect::<std::collections::HashSet<_>>();
-        pages
+        card(page, s(&self.workspace, "name"), visible.len(), &[])
+    }
+
+    pub(super) fn workspace_cards(&self) -> Vec<Node> {
+        self.workspace_plugins()
             .iter()
-            .map(|p| card(p, s(&self.workspace, "name"), visible.len(), &[]))
+            .map(|p| self.workspace_card(p))
             .collect()
     }
 
-    fn campaign_plugins(&self) -> Vec<Page> {
+    pub(super) fn campaign_plugins(&self) -> Vec<Page> {
         if !self.administration_available()
             || self.campaign_paused()
             || self.connection.online == Some(false)
@@ -112,11 +116,14 @@ impl App {
         campaign_pages(self.directory_plugins())
     }
 
+    pub(super) fn campaign_card(&self, page: &Page, count: usize) -> Node {
+        card(page, s(&self.selected, "campaign"), count, &self.tabs())
+    }
+
     pub(crate) fn campaign_cards(&self, count: usize) -> Vec<Node> {
-        let tabs = self.tabs();
         self.campaign_plugins()
             .iter()
-            .map(|page| card(page, s(&self.selected, "campaign"), count, &tabs))
+            .map(|page| self.campaign_card(page, count))
             .collect()
     }
 

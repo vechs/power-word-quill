@@ -218,11 +218,15 @@ impl App {
         }
         group("campaign-picker", parts)
     }
-    pub(super) fn connection_details(&self) -> Node {
-        let count = arr(&self.catalog, "sessions")
+    pub(crate) fn campaign_session_count(&self) -> usize {
+        arr(&self.catalog, "sessions")
             .iter()
             .filter(|s| s["campaign_id"] == self.selected["campaign_id"] && s["notebook"] != true)
-            .count();
+            .count()
+    }
+
+    pub(super) fn connection_details(&self) -> Node {
+        let count = self.campaign_session_count();
         let unit = if count == 1 { "session" } else { "sessions" };
         let mut items = vec![
             text("h3", s(&self.selected, "campaign")),
