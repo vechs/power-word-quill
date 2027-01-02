@@ -903,27 +903,28 @@ impl Reader {
                 )
             })
             .when(browsing && !k.notebook, |v| {
-                v.child(row().gap_1().children(tabs.into_iter().enumerate().map(
-                    |(i, (tab, name))| {
-                        let selected = !k.preparing && k.tab == tab;
-                        action_base(("tab", i), tr(name), selected, cx, move |r| r.set_tab(tab))
-                            .aria_selected(selected)
-                            .px_1()
-                            .gap_1()
-                            .child(Controls::new(colours(), 1.).glyph(
-                                tab.icon().path(),
-                                18.,
-                                if selected {
-                                    colours().paper
-                                } else {
-                                    colours().text
-                                },
-                            ))
-                            .when(selected, |v| v.flex_auto().child(tr(name)))
-                            .when(!selected, |v| v.flex_1())
-                            .into_any_element()
-                    },
-                )))
+                v.children(self.device_shortcuts(quill_design::plugins::Slot::Knowledge, cx))
+                    .child(row().gap_1().children(tabs.into_iter().enumerate().map(
+                        |(i, (tab, name))| {
+                            let selected = !k.preparing && k.tab == tab;
+                            action_base(("tab", i), tr(name), selected, cx, move |r| r.set_tab(tab))
+                                .aria_selected(selected)
+                                .px_1()
+                                .gap_1()
+                                .child(Controls::new(colours(), 1.).glyph(
+                                    tab.icon().path(),
+                                    18.,
+                                    if selected {
+                                        colours().paper
+                                    } else {
+                                        colours().text
+                                    },
+                                ))
+                                .when(selected, |v| v.flex_auto().child(tr(name)))
+                                .when(!selected, |v| v.flex_1())
+                                .into_any_element()
+                        },
+                    )))
             })
             .when(browsing && !k.query.is_empty(), |v| {
                 v.child(

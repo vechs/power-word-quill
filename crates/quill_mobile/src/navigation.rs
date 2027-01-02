@@ -136,6 +136,7 @@ impl Reader {
                     .max_w_full()
                     .p_1()
                     .occlude()
+                    .children(self.device_shortcuts(quill_design::plugins::Slot::AccountMenu, cx))
                     .when(signed_in, |list| {
                         list.child(item("account-server", "PWQ Server", |reader| {
                             reader.goto(Page::Server)
@@ -703,6 +704,10 @@ impl Reader {
                                     .border_color(rgb(colours().border))
                                     .my_2(),
                             )
+                            .children(
+                                self.device_shortcuts(quill_design::plugins::Slot::Navbar, cx),
+                            )
+                            .child(button(Page::Plugins))
                             .child(button(Page::Sync))
                             .child(button(Page::Settings)),
                     ),

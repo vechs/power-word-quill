@@ -5,6 +5,7 @@ use quill_design::plugins::{
     plan_page, workspace_pages,
 };
 
+pub(crate) mod device;
 pub(super) struct Editor {
     id: uuid::Uuid,
     page: PluginPage,
@@ -225,7 +226,12 @@ impl Reader {
     }
 
     pub(crate) fn accept_plugin_input(&mut self, token: u64, value: Option<&str>) -> bool {
-        let Some(editor) = &mut self.appearance.plugin else {
+        let Some(editor) = self
+            .device_plugins
+            .editor
+            .as_mut()
+            .or(self.appearance.plugin.as_mut())
+        else {
             return false;
         };
         let Some((expected, index)) = editor.pending else {
@@ -323,9 +329,36 @@ impl Reader {
                 }
             }
         }
+        panel = Self::plugin_fields(panel, editor, cx);
+        if editor.page.component == Component::Form {
+            panel = if editor.page.submission(&editor.values).is_some() {
+                panel.child(Self::button(
+                    "plugin-save",
+                    tr("Save"),
+                    true,
+                    cx,
+                    Self::save_plugin,
+                ))
+            } else {
+                panel.child(label(tr("Text is too long.")))
+            };
+        }
+        Some(
+            panel.child(Self::button("plugin-back", tr("Back"), false, cx, |r| {
+                r.close_plugin();
+            })),
+        )
+    }
+    fn plugin_fields(mut panel: Div, editor: &Editor, cx: &Context<Self>) -> Div {
+        let controls = Controls::new(colours(), 1.25);
+        let id = editor.id;
         for (i, control) in editor.page.controls.iter().enumerate() {
             let change = cx.listener(move |r, value: &String, _, cx| {
-                if let Some(editor) = &mut r.appearance.plugin
+                if let Some(editor) = r
+                    .device_plugins
+                    .editor
+                    .as_mut()
+                    .or(r.appearance.plugin.as_mut())
                     && id == editor.id
                 {
                     editor.values[i].clone_from(value);
@@ -352,7 +385,11 @@ impl Reader {
                         .aria_label(control.label.clone())
                         .whitespace_normal()
                         .on_click(cx.listener(move |r, _, _, _| {
-                            if let Some(editor) = &mut r.appearance.plugin
+                            if let Some(editor) = r
+                                .device_plugins
+                                .editor
+                                .as_mut()
+                                .or(r.appearance.plugin.as_mut())
                                 && id == editor.id
                             {
                                 editor.prompt(i);
@@ -362,24 +399,7 @@ impl Reader {
                 },
             ));
         }
-        if editor.page.component == Component::Form {
-            panel = if editor.page.submission(&editor.values).is_some() {
-                panel.child(Self::button(
-                    "plugin-save",
-                    tr("Save"),
-                    true,
-                    cx,
-                    Self::save_plugin,
-                ))
-            } else {
-                panel.child(label(tr("Text is too long.")))
-            };
-        }
-        Some(
-            panel.child(Self::button("plugin-back", tr("Back"), false, cx, |r| {
-                r.close_plugin();
-            })),
-        )
+        panel
     }
 }
 

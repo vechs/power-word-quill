@@ -387,6 +387,10 @@ fn android_main(app: android_activity::AndroidApp) {
         return;
     };
     let (client, server, journal) = start(&app).unwrap_or_default();
+    let local_plugins = app
+        .internal_data_path()
+        .map(|p| appearance::DevicePlugins::open(&p.join("plugins")))
+        .unwrap_or_default();
     let prefs = settings();
     gpui::Application::with_platform(platform.into_rc())
         .with_assets(quill_ui::Assets)
@@ -395,6 +399,7 @@ fn android_main(app: android_activity::AndroidApp) {
             let open = cx.open_window(Default::default(), move |_, cx| {
                 cx.new(move |cx| {
                     let mut reader = Reader::start(client, prefs, cx);
+                    reader.device_plugins = local_plugins;
                     reader.alternate = server;
                     reader.journal_store = journal;
                     if !reader.state.paired

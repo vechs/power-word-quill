@@ -1,6 +1,7 @@
 //! The server profile is a temporary overlay. Never persist its values on the phone.
 mod plugins;
 use super::*;
+pub(crate) use plugins::device::DevicePlugins;
 use quill_design::{
     CUSTOM, Palette, preferences::Preferences as Profile, themes, transcript::PROFILES,
 };

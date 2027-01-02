@@ -43,6 +43,7 @@ enum Page {
     Highlights,
     References,
     Settings,
+    Plugins,
 }
 
 impl Page {
@@ -61,6 +62,7 @@ impl Page {
 
     fn title(self) -> &'static str {
         tr(match self {
+            Self::Plugins => "Plugin library",
             Self::Campaigns => "Campaigns",
             Self::Transcript => "Transcript",
             Self::Review => "Review session",
@@ -103,6 +105,7 @@ pub struct Reader {
     campaign: Option<String>,
     roster: Option<campaign::Panel>,
     prefs: Preferences,
+    device_plugins: appearance::DevicePlugins,
     appearance: appearance::Appearance,
     drawer: bool,
     account_open: bool,
@@ -145,7 +148,7 @@ impl Reader {
                                 cx.notify();
                             }
                         }
-                        if reader.poll_appearance() {
+                        if reader.poll_appearance() | reader.device_plugins.poll() {
                             cx.notify();
                         }
                         if reader.poll_reader() | reader.poll_roster() {
@@ -180,6 +183,7 @@ impl Reader {
             campaign: None,
             roster: None,
             prefs,
+            device_plugins: Default::default(),
             appearance: appearance::Appearance::local(prefs),
             drawer: false,
             account_open: false,
@@ -359,8 +363,10 @@ impl Reader {
             } else if going_back {
                 self.returns.clear();
             } else if page == Page::Wizard
-                || (matches!(page, Page::Settings | Page::CampaignSettings)
-                    && self.page != Page::Wizard)
+                || (matches!(
+                    page,
+                    Page::Settings | Page::CampaignSettings | Page::Plugins
+                ) && self.page != Page::Wizard)
                 || (self.page == Page::Knowledge
                     && (page.needs_session() || page == Page::References))
                 || (matches!(self.page, Page::Actors | Page::Highlights | Page::Review)
@@ -411,6 +417,7 @@ impl Reader {
         if page != Page::CampaignSettings {
             self.roster = None;
         }
+        self.device_plugins.dismiss();
         self.page = page;
         if page == Page::CampaignSettings && !self.current_roster() {
             self.request_roster(None);
@@ -435,7 +442,7 @@ impl Reader {
             self.drawer = false;
             return true;
         }
-        if self.close_plugin() {
+        if self.device_plugins.dismiss() || self.close_plugin() {
             return true;
         }
         if self.intelligence.take().is_some() {
@@ -653,13 +660,15 @@ impl Render for Reader {
                                             .min_w_0()
                                             .gap_2()
                                             .pt_3()
-                                            .child(
-                                                title(self.page.title())
-                                                    .id("reader-title")
-                                                    .role(Role::Heading)
-                                                    .aria_level(1)
-                                                    .aria_label(self.page.title()),
-                                            )
+                                            .when(!self.device_plugins.full_page(), |d| {
+                                                d.child(
+                                                    title(self.page.title())
+                                                        .id("reader-title")
+                                                        .role(Role::Heading)
+                                                        .aria_level(1)
+                                                        .aria_label(self.page.title()),
+                                                )
+                                            })
                                             .child(match self.page {
                                                 Page::Sync => self.sync_page(cx),
                                                 Page::Server => self.server_page(cx),
@@ -670,6 +679,7 @@ impl Render for Reader {
                                                 }
                                                 Page::References => self.references(cx),
                                                 Page::Settings => self.settings(cx),
+                                                Page::Plugins => self.device_library(cx),
                                                 Page::CampaignSettings => self.roster_panel(cx),
                                                 Page::Transcript
                                                 | Page::Knowledge
@@ -688,6 +698,7 @@ impl Render for Reader {
                     .when(self.campaign_open, |root| {
                         root.child(self.campaign_menu(cx))
                     })
+                    .children(self.device_plugin_overlay(cx))
                     .when_some(self.dialog.as_ref(), |root, dialog| {
                         root.child(self.modal(dialog, cx))
                     }),
