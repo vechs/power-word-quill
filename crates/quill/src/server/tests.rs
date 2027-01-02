@@ -1543,3 +1543,23 @@ fn wizard_inference_requires_a_campaign_link_and_respects_scoped_grants() {
     w.departed_campaigns.push(other);
     assert!(!w.explicit_designer(other));
 }
+
+#[test]
+fn failed_checkpoint_reads_do_not_reset_state_or_block_a_sibling() -> StorageResult<()> {
+    let a = Fixture::new()?;
+    let b = Fixture::new()?;
+    let path = a.dir.path().join("heads.json");
+    for bad in ["{", "null"] {
+        std::fs::write(&path, bad)?;
+        assert!(matches!(
+            read_checkpoint(a.dir.path()),
+            Err(Startup::Checkpoint)
+        ));
+        assert_eq!(std::fs::read_to_string(&path)?, bad);
+        assert!(read_checkpoint(b.dir.path())?.is_empty());
+    }
+    std::fs::write(&path, "{}")?;
+    assert!(read_checkpoint(a.dir.path())?.is_empty());
+    assert!(matches!(read_checkpoint(&path), Err(Startup::Storage)));
+    Ok(())
+}

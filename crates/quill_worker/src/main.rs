@@ -332,8 +332,52 @@ async fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let once = command.as_deref() == Some("--once");
+    #[cfg(unix)]
+    let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    else {
+        eprintln!("Could not listen for worker shutdown.");
+        return ExitCode::FAILURE;
+    };
+    let shutdown = async {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = term.recv() => (),
+            _ = tokio::signal::ctrl_c() => (),
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    };
+    tokio::pin!(shutdown);
     loop {
-        let result = worker.once().await;
+        let started = std::cell::Cell::new(false);
+        let work = async {
+            started.set(true);
+            worker.once().await
+        };
+        tokio::pin!(work);
+        let result = tokio::select! {
+            biased;
+            () = &mut shutdown => {
+                if !started.get() {
+                    return ExitCode::SUCCESS;
+                }
+                // Preserve heartbeats and the single completion path. If the
+                // deadline wins, drop the work and let the server expire its
+                // lease. Never guess whether an interrupted receipt committed.
+                eprintln!("Worker draining.");
+                return match timeout(Duration::from_secs(30), work).await {
+                    Ok(Ok(_)) => ExitCode::SUCCESS,
+                    Ok(Err(_)) => ExitCode::FAILURE,
+                    Err(_) => {
+                        eprintln!("Worker drain timed out. Check the job receipt before retrying.");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            result = &mut work => result,
+        };
         if result.is_err() {
             eprintln!(
                 "Worker operation failed. Check connectivity, credentials and model configuration."
@@ -347,7 +391,11 @@ async fn main() -> ExitCode {
             };
         }
         if !matches!(result, Ok(true)) {
-            sleep(Duration::from_secs(5)).await
+            tokio::select! {
+                biased;
+                () = &mut shutdown => return ExitCode::SUCCESS,
+                () = sleep(Duration::from_secs(5)) => (),
+            }
         }
     }
 }

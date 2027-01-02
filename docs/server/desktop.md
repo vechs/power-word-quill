@@ -111,6 +111,10 @@ The desktop limits reconstructed highlight quotes to 64 MiB per session. If a re
 
 In **Connected Devices**, choose **Check sync and recovery** for a snapshot. The confirmed fraction counts included sessions matching a saved acknowledgement. Audio counts included sessions selected for at least one source, even when recording files are absent. Linked private documents are counted by kind. Compare these local selections with the separate server recovery inventory before relying on a backup. The first section compares selected local sessions with saved acknowledgements and shows the last acknowledged revision of each enabled private category. A pending write may still need to be sent. Review means PWQ needs a decision before it can proceed. While paused, **Check local changes** reads only this computer.
 
+The local preview separates unchanged linked text, local edits, links needing review and unlinked material. It also counts drafts, images and local files. Counts can overlap. A checkpoint describes the last local comparison and cannot confirm the server still has a copy.
+
+When reviewing a rich document download, expand the document and select the fields you want to **keep on this device**. Other fields use the server copy. Text travels with its inline images. Knowledge category, progress, status and dates stay together. Changing pages or documents clears the selection. Saving this comparison changes only the private copy. Review any subsequent upload separately.
+
 To resolve a specific conflict, open the active linked campaign and select the checklist icon beside a **Review** section while online. **Review campaign data** opens the first outstanding section instead. Closing a comparison leaves the conflict pending. If the section changes during review, run the check again. PWQ verifies the selected section before showing it and again before applying a choice.
 
 **Recover from server** shows a separate inventory of currently accessible completed sessions, audio tracks, room tracks, copyable documents and images. Unavailable can mean nothing is visible, permission is missing or the server could not be reached. Never use an empty result as evidence of deletion. Excluding a category from a restore leaves its server copies alone.
@@ -189,3 +193,9 @@ On a managed deployment that offers developer access, select a linked campaign a
 4. Under **Active keys**, check the short reference, permissions and expiry in UTC. Select **Revoke** and confirm to stop future access. Copies already made remain with the client.
 
 If you close the dialog or lose the connection while issuing a key, refresh the list before trying again. Revoke any key you did not receive. A hosted MCP grant is separate from the desktop’s local MCP settings.
+
+## When a campaign stops connecting
+
+A damaged local checkpoint only stops that campaign. PWQ leaves the file in place and keeps unrelated campaigns running. Back up the sync directory before any repair. Check file permissions for a storage warning. For damaged history, restore the matching checkpoint from a known good backup with the app closed. Never substitute another account's checkpoint or delete it to force a fresh upload. Choose **Sync now** after correcting the cause.
+
+A network failure, an expired approval window and a rejected sign-in have different recovery steps. Check connectivity first, restart expired sign-ins, and recheck the sign-in method after a denial. After an unconfirmed change to account settings, read the current version before editing again.

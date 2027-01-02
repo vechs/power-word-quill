@@ -86,3 +86,31 @@ mod tests {
         assert_eq!(Fault::classify(&ConnectionFailed), Fault::Offline);
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Startup {
+    Identity,
+    Storage,
+    Checkpoint,
+}
+
+impl Startup {
+    pub(crate) fn status(self) -> &'static str {
+        match self {
+            Self::Identity => "Check the selected server and campaign ownership.",
+            Self::Storage => {
+                "Cannot read local sync storage. Check file access, then choose Sync now."
+            }
+            Self::Checkpoint => {
+                "Local sync history is damaged. Restore the campaign checkpoint from backup, then choose Sync now."
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Startup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.status())
+    }
+}
+impl std::error::Error for Startup {}

@@ -8,6 +8,8 @@ use crate::server::{
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
+mod diagnosis;
+use diagnosis::LoginIssue;
 mod destinations;
 pub(super) use destinations::{Servers, load as load_destinations};
 mod developer;
@@ -567,37 +569,38 @@ impl Desktop {
                 let request = runtime
                     .spawn_blocking(move || signin::DesktopRequest::new(&base))
                     .await
-                    .ok()
-                    .and_then(Result::ok);
+                    .map_err(|_| LoginIssue::Interrupted)
+                    .and_then(|r| r.map_err(LoginIssue::from));
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
-                if let Some(request) = request {
-                    let payload = request.payload();
-                    let code = request.comparison();
-                    let shown = this
-                        .update(cx, |v, cx| {
-                            let Ok(qr) = qrcode::QrCode::new(payload.as_bytes()) else {
-                                return false;
-                            };
-                            v.server.qr = Some((Rc::new(qr), code));
-                            v.server.current.status =
-                                "Scan in PWQ Server on your phone and compare the code.";
-                            cx.notify();
-                            true
-                        })
-                        .unwrap_or(false);
-                    shown.then_some(Login::Scan(request))
-                } else {
-                    None
+                match request {
+                    Ok(request) => {
+                        let payload = request.payload();
+                        let code = request.comparison();
+                        let shown = this
+                            .update(cx, |v, cx| {
+                                let Ok(qr) = qrcode::QrCode::new(payload.as_bytes()) else {
+                                    return false;
+                                };
+                                v.server.qr = Some((Rc::new(qr), code));
+                                v.server.current.status =
+                                    "Scan in PWQ Server on your phone and compare the code.";
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(false);
+                        shown
+                            .then_some(Login::Scan(request))
+                            .ok_or(LoginIssue::Interrupted)
+                    }
+                    Err(reason) => Err(reason),
                 }
             } else {
-                Some(method)
+                Ok(method)
             };
             let cancel = Arc::clone(&stop);
             let base = url.clone();
-            let mismatch = Arc::new(AtomicBool::new(false));
-            let incompatible = Arc::clone(&mismatch);
             let job = runtime.spawn_blocking(move || {
                 let api = match method? {
                     Login::Resume(api) => api,
@@ -605,27 +608,21 @@ impl Desktop {
                         let token = match method {
                             Login::Clipboard(token) => token,
                             Login::Password(user, password, factor) => {
-                                signin::password(&base, &user, &password, &factor).ok()?
+                                signin::password(&base, &user, &password, &factor)?
                             }
-                            Login::Browser(browser) => browser.wait(&cancel).ok()?,
-                            Login::Scan(request) => request.wait(&cancel).ok()?,
-                            Login::Qr | Login::Resume(_) => return None,
+                            Login::Browser(browser) => browser.wait(&cancel)?,
+                            Login::Scan(request) => request.wait(&cancel)?,
+                            Login::Qr | Login::Resume(_) => return Err(LoginIssue::Interrupted),
                         };
-                        Api::new(&base, token, Arc::clone(&cancel))?
+                        Api::new(&base, token, Arc::clone(&cancel)).ok_or(LoginIssue::Denied)?
                     }
                 };
-                let choices = api.workspaces().inspect_err(|error| {
-                    if error.downcast_ref::<io::Error>()
-                        .is_some_and(|e| e.kind() == io::ErrorKind::Unsupported)
-                    {
-                        incompatible.store(true, Ordering::Release);
-                    }
-                }).ok();
-                if choices.is_none() || cancel.load(Ordering::Acquire) {
+                let choices = diagnosis::workspaces(&api);
+                if choices.is_err() || cancel.load(Ordering::Acquire) {
                     if fresh {
                         let _ = api.revoke();
                     }
-                    return None;
+                    return Err(choices.err().unwrap_or(LoginIssue::Interrupted));
                 }
                 let workspaces = choices?;
                 let username = workspaces
@@ -637,16 +634,16 @@ impl Desktop {
                         account["username"].as_str().map(str::to_owned)
                     })
                     .unwrap_or_default();
-                Some(Choices {
+                Ok(Choices {
                     username,
                     url: base,
                     api,
                     workspaces,
                 })
             });
-            let result = job.await.ok().flatten();
+            let result = job.await.unwrap_or(Err(LoginIssue::Interrupted));
             if stop.load(Ordering::Acquire) {
-                if fresh && let Some(c) = result {
+                if fresh && let Ok(c) = result {
                     runtime.spawn_blocking(move || c.api.revoke());
                 }
                 return;
@@ -656,21 +653,15 @@ impl Desktop {
                 v.server.cancellable = false;
                 v.server.busy = false;
                 match result {
-                    Some(choices) if resume => {
-                        v.saved_servers.connected(&choices.url,None);
+                    Ok(choices) if resume => {
+                        v.saved_servers.connected(&choices.url, None);
                         v.persist_servers();
                         v.server.confirm = None;
                         v.server.choices = Some(choices);
                         v.server.current.status = "";
                     }
-                    Some(choices) => v.remember_account(choices, fresh, cx),
-                    None if mismatch.load(Ordering::Acquire) => {
-                        v.server.current.status = "This desktop and server use different API versions. Check for a compatible release.";
-                    }
-                    None => {
-                        v.server.current.status =
-                            "Sign-in failed or expired. Check your server and try again."
-                    }
+                    Ok(choices) => v.remember_account(choices, fresh, cx),
+                    Err(reason) => v.server.current.status = reason.status(),
                 }
                 cx.notify();
             });
@@ -767,8 +758,13 @@ impl Desktop {
         if !self.check_saved_login(&profile.url, cx) {
             return;
         }
-        let Some(engine) = self.result(Engine::new(profile.clone(), api), cx) else {
-            return;
+        let engine = match Engine::new(profile.clone(), api) {
+            Ok(engine) => engine,
+            Err(issue) => {
+                self.error = Some(tr(issue.status()).into());
+                cx.notify();
+                return;
+            }
         };
         if self
             .result(self.server.save_profiles(&profile), cx)
@@ -1026,7 +1022,7 @@ impl Desktop {
                     link.status = message;
                     link.next = Instant::now() + Duration::from_secs(delay);
                 } else {
-                    link.status = "Check the URL, token and workspace access.";
+                    link.status = "Sync stopped unexpectedly. Choose Sync now to recheck.";
                 }
                 if old != link.status { cx.notify(); }
                 if installed && v.active == Some(campaign) {

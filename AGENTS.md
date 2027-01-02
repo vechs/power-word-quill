@@ -38,7 +38,7 @@ Implement common product behaviour in shared Rust before adapting a new cross-pl
 
 Keep payment credentials, checkout URLs and provider price identifiers out of view models. Use the current capabilities snapshot for price precision, period, tier order and availability. Test synthetic monthly and annual offers with `node tests/studio/billing.mjs --firefox` and redirect isolation with `node tests/studio/billing-host.mjs` without live payments.
 
-Keep journal table parsing and map marker detection in shared Rust. Display only explicit annotations from the current body alongside its authorised cover. Keep original text in the editor and preserve unsupported lines. Exercise link edits, cancellation and reader previews at wide and phone sizes with `node tests/studio/publication-preview.mjs --firefox`.
+Keep Gregorian year zero local to fantasy calendars. Validate stored dates before sharing Knowledge or Timeline views and reject year zero at the server. Keep journal table parsing and map marker detection in shared Rust. Display only explicit annotations from the current body alongside its authorised cover. Keep original text in the editor and preserve unsupported lines. Exercise link edits, cancellation and reader previews at wide and phone sizes with `node tests/studio/publication-preview.mjs --firefox`.
 
 Keep account presentation fields in `quill_design/src/preferences.rs`. Keep the browser shortcut order stable, migrate older pairs without overriding assigned keys or intentional blanks and dispatch only available actions. Project Preferences once for both web hosts and exercise the shared keyboard and pointer tests in Chrome and Firefox. Preserve fields owned by other clients on versioned writes. Zoom, paths, capture devices and native bindings stay local. Test the shared swatch grid, signed-out avatar and Find suggestions on each applicable renderer. Keep sign-in choices in the same visual order across browser hosts. Offer only configured providers, retain QR independently and consume registration invites from the pending URL. Test mail delivery only against a disposable local sink after the invitation commits. Never log addresses, links, credentials or relay errors.
 
@@ -612,3 +612,8 @@ Keep service settings in `crates/quill_worker/config/src/settings.txt`. Use
 configuration and the public technical reference with `--check`. Keep private
 settings and third-party SDK lists out of the public reference. Run both service
 suites and the configuration crate tests with synthetic secrets.
+
+Keep sync startup failures scoped to the affected campaign. Missing checkpoints may start empty. Unreadable, malformed or null checkpoints must stop that link without resetting it or exposing paths. Test local checkpoint failure separately from sign-in, transport and permission failures.
+
+Keep coverage local to the linked account and campaign. Never treat a text checkpoint as proof of a recoverable backup. Recheck both copies before a reviewed rich download and keep inline images paired with the selected text.
+Resolve the Windows media helper from the current executable and propagate discovery failures. Keep packet clocks and spill order intact across backpressure. Require an unambiguous speaker lead before assigning a dominant speaker in live or deferred capture. Check labelled tracks with `cargo test --locked -p power-word-quill labelled_attribution` and run `python3 tests/discord/attribution.py --self-test` without a live connection.

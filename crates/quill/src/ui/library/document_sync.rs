@@ -6,7 +6,7 @@ use crate::server::DocumentLink;
 use remote::Target;
 pub(super) mod bulk;
 
-fn content(item: &Material) -> String {
+pub(super) fn content(item: &Material) -> String {
     quill_sync::digest(format!("{}:{}{}", item.title.len(), item.title, item.text).as_bytes())
 }
 
@@ -45,7 +45,7 @@ fn direction(link: &DocumentLink, local: &Material, server: &Material) -> Direct
     }
 }
 
-fn plain(item: &Material) -> bool {
+pub(super) fn plain(item: &Material) -> bool {
     item.valid()
         && item.text.len() <= 1_048_576
         && (item.author.is_none() || item.has_source == Some(false))

@@ -8,7 +8,7 @@ mod presence;
 mod preview;
 pub(crate) mod public;
 mod review;
-mod story;
+pub(crate) mod story;
 use super::*;
 use crate::material_protocol::SecretBlock;
 use axum::{

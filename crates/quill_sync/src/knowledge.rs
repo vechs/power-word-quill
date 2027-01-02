@@ -11,7 +11,7 @@ pub use inline::inline_links;
 use std::ops::Range;
 
 mod date;
-pub use date::valid_date;
+pub use date::{valid_date, valid_server_range};
 
 mod preview;
 pub use preview::{emphasis, preview_text};

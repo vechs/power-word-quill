@@ -100,6 +100,7 @@ impl Desktop {
                     pin,
                     rows,
                     mode: Mode::Text,
+                    keep: BTreeSet::new(),
                     chosen: BTreeSet::new(),
                     expanded: None,
                     page: 0,
@@ -149,6 +150,7 @@ impl Desktop {
                 review.mode = mode;
                 review.rows = rows;
                 review.page = 0;
+                review.keep.clear();
                 review.chosen.clear();
                 review.expanded = None;
                 review.token = Uuid::new_v4();
@@ -198,6 +200,7 @@ impl Desktop {
             }
             let job = Job {
                 mode: review.mode,
+                keep: review.keep,
                 downloaded: None,
                 pin: review.pin,
                 selected,
@@ -340,6 +343,7 @@ impl Desktop {
                             token,
                             |review| {
                                 if review.mode != Mode::Text {
+                                    review.keep.clear();
                                     review.chosen.clear();
                                 }
                                 review.page = next;
@@ -425,6 +429,7 @@ impl Desktop {
                                     app.update_upload_review(
                                         token,
                                         |r| {
+                                            r.keep.clear();
                                             r.chosen.clear();
                                             r.expanded = (!active).then_some(id);
                                             if !active {
@@ -445,6 +450,37 @@ impl Desktop {
                         .child(label(source.kind.label())),
                 );
                 if active {
+                    if review.mode == Mode::Download
+                        && let (Some(here), Some(there)) = (local, server)
+                    {
+                        panel = panel.child(label(tr("Keep selected fields on this device. Other fields use the server copy.")).whitespace_normal());
+                        for (slot, field) in merge::Section::ALL.into_iter().enumerate() {
+                            if !field.differs(here, there) {
+                                continue;
+                            }
+                            let kept = review.keep.contains(&field);
+                            panel = panel.child(
+                                choice(("retain-section", slot), tr(field.label()), kept)
+                                    .aria_selected(kept)
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.update_upload_review(
+                                            token,
+                                            |r| {
+                                                if r.expanded == Some(id)
+                                                    && r.mode == Mode::Download
+                                                {
+                                                    if !r.keep.remove(&field) {
+                                                        r.keep.insert(field);
+                                                    }
+                                                    r.token = Uuid::new_v4();
+                                                }
+                                            },
+                                            cx,
+                                        );
+                                    })),
+                            );
+                        }
+                    }
                     for (label_key, item, peers) in [
                         ("Private on this device", local, &self.materials.book.items),
                         ("Server copy", server, &data.items),

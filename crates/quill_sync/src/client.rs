@@ -119,7 +119,15 @@ impl Client {
     }
     /// Return a cheap stable snapshot. The pointer changes only on updates.
     pub fn state(&self) -> Arc<ClientState> {
-        Arc::clone(&self.state.lock().expect("reader state"))
+        self.state.lock().map_or_else(
+            |_| {
+                Arc::new(ClientState {
+                    status: Status::StorageError,
+                    ..Default::default()
+                })
+            },
+            |state| Arc::clone(&state),
+        )
     }
     /// Enroll with a freshly scanned or pasted desktop invitation.
     pub fn pair(&self, code: String, name: String) {
@@ -295,7 +303,9 @@ impl Worker {
         }
     }
     fn publish(&self) {
-        let mut out = self.output.lock().expect("reader state");
+        let Ok(mut out) = self.output.lock() else {
+            return;
+        };
         if !Arc::ptr_eq(&out.lines, &self.ui.lines) || **out != self.ui {
             *out = Arc::new(self.ui.clone());
         }

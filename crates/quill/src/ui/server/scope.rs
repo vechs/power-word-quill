@@ -325,6 +325,11 @@ impl Desktop {
             .as_ref()
             .filter(|l| l.started)
             .and_then(|l| self.active.map(|id| (id, l.id)));
+        let folder = self
+            .campaigns
+            .iter()
+            .find(|c| c.id == campaign)
+            .map(|c| profile.root.join(&c.name).join(".callnotes"));
         self.server.current.scanning = true;
         self.server.current.outbox = None;
         cx.notify();
@@ -338,7 +343,9 @@ impl Desktop {
                     .into_iter()
                     .find(|plan| plan.id == campaign && plan.account() == Some(account))
             });
-            (profile, changes, checkpoints, plan)
+            let documents =
+                folder.and_then(|path| crate::ui::library::coverage(&path, &profile.scope).ok());
+            (profile, changes, checkpoints, plan, documents)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await.ok();
@@ -349,7 +356,7 @@ impl Desktop {
                 {
                     link.scanning = false;
                     cx.notify();
-                    let Some((profile, changes, checkpoints, plan)) = result else {
+                    let Some((profile, changes, checkpoints, plan, documents)) = result else {
                         link.outbox = Some(Snapshot {
                             sessions: vec![tr("Could not check local changes.").to_owned()],
                             ..Snapshot::default()
@@ -394,6 +401,13 @@ impl Desktop {
                         ));
                     } else {
                         rows.push(tr("Could not check local changes.").to_owned());
+                    }
+                    if let Some(documents) = documents {
+                        rows.extend(documents);
+                    } else {
+                        rows.push(
+                            tr("Notebook coverage unavailable. Check local storage.").to_owned(),
+                        );
                     }
                     if link.review.is_some() {
                         rows.push(format!(
@@ -694,12 +708,14 @@ impl Desktop {
                         else {
                             return;
                         };
-                        let Ok(engine) = Engine::new(profile.clone(), api) else {
-                            app.server.current.status = "Check campaign data and local storage.";
-                            cx.notify();
-                            return;
-                        };
-                        app.server.current.engine = Some(engine);
+                        match Engine::new(profile.clone(), api) {
+                            Ok(engine) => app.server.current.engine = Some(engine),
+                            Err(issue) => {
+                                app.server.current.status = issue.status();
+                                cx.notify();
+                                return;
+                            }
+                        }
                     }
                     app.server.current.retry_requested = Some(Retry::All);
                     app.server.current.next = Instant::now();

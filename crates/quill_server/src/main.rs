@@ -358,7 +358,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|e| e.1)?;
     let metrics = Arc::new(operations::Metrics::default());
-    media::schedule_reviews(pool.clone());
+    media::schedule_reviews(pool.clone(), Arc::clone(&metrics));
     media::schedule_purge(pool.clone(), Arc::clone(&metrics));
     let drain = operations::drain_delay(env::var("PWQ_DRAIN_SECONDS").ok().as_deref())?;
     let (stop, draining) = watch::channel(false);

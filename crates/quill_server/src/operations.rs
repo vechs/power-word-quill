@@ -98,8 +98,19 @@ impl Drop for Dispatch<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ReviewFailure {
+    Begin,
+    Expire,
+    Observe,
+    Commit,
+}
+
 #[derive(Default)]
 pub(super) struct Metrics {
+    review_failures: [AtomicU64; 4],
+    review_success: AtomicU64,
+    review_overdue: AtomicU64,
     cluster: std::sync::OnceLock<cluster::Sampler>,
     in_flight: AtomicU64,
     dispatch_us: AtomicU64,
@@ -117,6 +128,56 @@ pub(super) struct Metrics {
 }
 
 impl Metrics {
+    pub(crate) fn review_pass(&self, result: Result<u64, ReviewFailure>) {
+        match result {
+            Err(stage) => {
+                self.review_failures[stage as usize].fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(age) => {
+                self.review_overdue.store(age, Ordering::Relaxed);
+                self.review_success.store(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs(),
+                    Ordering::Relaxed,
+                );
+            }
+        }
+    }
+
+    fn append_reviews(&self, text: &mut String) {
+        text.push_str("# TYPE pwq_review_cleanup_failures_total counter\n");
+        for (stage, value) in ["begin", "expire", "observe", "commit"]
+            .iter()
+            .zip(&self.review_failures)
+        {
+            writeln!(
+                text,
+                "pwq_review_cleanup_failures_total{{stage=\"{stage}\"}} {}",
+                value.load(Ordering::Relaxed)
+            )
+            .expect("format metrics");
+        }
+        for (name, value) in [
+            (
+                "pwq_review_cleanup_last_success_seconds",
+                &self.review_success,
+            ),
+            (
+                "pwq_review_oldest_expired_lease_seconds",
+                &self.review_overdue,
+            ),
+        ] {
+            writeln!(
+                text,
+                "# TYPE {name} gauge\n{name} {}",
+                value.load(Ordering::Relaxed)
+            )
+            .expect("format metrics");
+        }
+    }
+
     pub(super) fn listening(&self, on: bool) {
         if self.listening.swap(on, Ordering::Relaxed) == on {
             return;
@@ -373,6 +434,7 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     }
     state.metrics.append_load(&mut text);
     state.metrics.append_media(&mut text);
+    state.metrics.append_reviews(&mut text);
     text.push_str("# HELP pwq_http_responses_total HTTP response headers returned by status class.\n# TYPE pwq_http_responses_total counter\n");
     for (index, value) in state.metrics.responses.iter().enumerate() {
         writeln!(
@@ -445,6 +507,22 @@ mod tests {
         assert!(output.contains(r#"pwq_api_dispatch_seconds_bucket{le="+Inf"} 4"#));
         assert!(output.contains("pwq_api_dispatch_seconds_count 4"));
         assert!(output.contains("pwq_api_dispatch_seconds_sum 10.012"));
+    }
+
+    #[test]
+    fn failed_commits_keep_last_successful_reading() {
+        let metrics = Metrics::default();
+        metrics.review_pass(Err(ReviewFailure::Begin));
+        assert_eq!(metrics.review_success.load(Ordering::Relaxed), 0);
+        metrics.review_pass(Ok(16));
+        metrics.review_pass(Err(ReviewFailure::Commit));
+        let mut text = String::new();
+        metrics.append_reviews(&mut text);
+        assert!(text.contains(r#"pwq_review_cleanup_failures_total{stage="commit"} 1"#));
+        assert!(text.contains("pwq_review_oldest_expired_lease_seconds 16"));
+        assert!(metrics.review_success.load(Ordering::Relaxed) > 0);
+        metrics.review_pass(Ok(0));
+        assert_eq!(metrics.review_overdue.load(Ordering::Relaxed), 0);
     }
 
     #[test]

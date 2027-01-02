@@ -97,17 +97,34 @@ async fn access(s: &AppState, user: &User, (w, c, t): Key) -> ApiResult<Tx> {
 }
 // A replica can disappear after a lease has started. Clean up expired runs
 // independently of browser activity, limiting each pass under high load.
-pub(crate) fn schedule_reviews(pool: sqlx::PgPool) {
+pub(crate) fn schedule_reviews(
+    pool: sqlx::PgPool,
+    metrics: std::sync::Arc<crate::operations::Metrics>,
+) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            if let Ok(mut tx) = pool.begin().await
-                && expire(&mut tx, None).await.is_ok()
-            {
-                let _ = tx.commit().await;
-            }
+            metrics.review_pass(cleanup(&pool).await);
         }
     });
+}
+
+async fn cleanup(pool: &sqlx::PgPool) -> Result<u64, crate::operations::ReviewFailure> {
+    use crate::operations::ReviewFailure;
+    let mut tx = pool.begin().await.map_err(|_| ReviewFailure::Begin)?;
+    expire(&mut tx, None)
+        .await
+        .map_err(|_| ReviewFailure::Expire)?;
+    tx.commit().await.map_err(|_| ReviewFailure::Commit)?;
+    // Measure outstanding expired leases only after releasing the cleanup locks.
+    let age: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(expires)), 0)::bigint
+        FROM intelligence_runs WHERE status='running' AND expires <= now()",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ReviewFailure::Observe)?;
+    Ok(age.unsigned_abs())
 }
 async fn expire(tx: &mut Tx, requester: Option<Uuid>) -> ApiResult<()> {
     sqlx::query(

@@ -256,16 +256,9 @@ fn apply_live(active: &mut Snapshot, next: Snapshot) -> Result<(), String> {
     {
         return Err("Configuration changes require restart".into());
     }
-    for name in live {
-        if let Some(value) = next.values.get(name) {
-            active.values.insert(name.into(), value.clone());
-        } else {
-            active.values.remove(name);
-        }
-        active
-            .sources
-            .insert(name.into(), next.sources[name].clone());
-    }
+    // Only a whole validated snapshot may cross the lock. All non-live
+    // values have already been checked for equality above.
+    *active = next;
     Ok(())
 }
 
@@ -276,9 +269,11 @@ pub fn var(name: impl AsRef<str>) -> Result<String, VarError> {
     let Some(active) = ACTIVE.get() else {
         return env::var(name.as_ref());
     };
+    // Writers replace an immutable snapshot as one unit. Even an
+    // interrupted reload can expose only the old or new complete value.
     active
         .read()
-        .expect("configuration lock")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .values
         .get(name.as_ref())
         .cloned()
@@ -291,11 +286,12 @@ pub fn var_os(name: &str) -> Option<OsString> {
 
 /// Export only public metadata, never credentials, paths, hosts or account data.
 pub fn report(scope: &str) -> Value {
-    let snapshot = ACTIVE
-        .get()
-        .expect("initialised")
+    let Some(active) = ACTIVE.get() else {
+        return Value::Array(Vec::new());
+    };
+    let snapshot = active
         .read()
-        .expect("configuration lock");
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rows=fields().filter(|f| f.scope==scope).map(|f|{
         let value=snapshot.values.get(f.name);
         let configured=value.is_some_and(|v|!v.is_empty());

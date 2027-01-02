@@ -63,6 +63,30 @@ pub fn locations() -> &'static [Location] {
     &ENTRIES
 }
 
+// Preserve retry guidance without retaining URLs, responses or credentials.
+fn transport_error(error: ureq::Error) -> io::Error {
+    use io::ErrorKind;
+    let kind = match error {
+        ureq::Error::StatusCode(401 | 403) => ErrorKind::PermissionDenied,
+        ureq::Error::StatusCode(408 | 429 | 500..=599) => ErrorKind::WouldBlock,
+        ureq::Error::ConnectionFailed | ureq::Error::HostNotFound | ureq::Error::Io(_) => {
+            ErrorKind::NotConnected
+        }
+        ureq::Error::Timeout(_) => ErrorKind::TimedOut,
+        _ => ErrorKind::Other,
+    };
+    io::Error::new(kind, "Sign-in unsuccessful")
+}
+
+fn wait_error(cancel: &AtomicBool) -> io::Error {
+    let kind = if cancel.load(Ordering::Acquire) {
+        io::ErrorKind::Interrupted
+    } else {
+        io::ErrorKind::TimedOut
+    };
+    io::Error::new(kind, "Sign-in unsuccessful")
+}
+
 fn failure() -> io::Error {
     io::Error::other("Sign-in unsuccessful")
 }
@@ -218,7 +242,9 @@ fn post(base: &str, route: &str, body: &Value, bearer: Option<&str>) -> io::Resu
     if let Some(token) = bearer {
         req = req.header("Authorization", device_authorization(token)?);
     }
-    let mut res = req.send(serde_json::to_vec(body)?).map_err(|_| failure())?;
+    let mut res = req
+        .send(serde_json::to_vec(body)?)
+        .map_err(transport_error)?;
     if !res.status().is_success() {
         return Err(failure());
     }
@@ -369,7 +395,7 @@ impl Browser {
                 Err(_) => return Err(failure()),
             }
         }
-        Err(failure())
+        Err(wait_error(cancel))
     }
 
     fn callback(&self, stream: &mut TcpStream) -> Option<String> {
@@ -468,7 +494,7 @@ impl DesktopRequest {
             }
             thread::sleep(Duration::from_secs(2));
         }
-        Err(failure())
+        Err(wait_error(cancel))
     }
 }
 

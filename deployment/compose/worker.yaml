@@ -2,6 +2,7 @@
 services:
   worker:
     image: ${PWQ_IMAGE_PREFIX:-ghcr.io/vechs}/pwq-worker:${PWQ_IMAGE_TAG:-latest}
+    stop_grace_period: 45s
     restart: unless-stopped
     env_file: worker.env
     volumes:

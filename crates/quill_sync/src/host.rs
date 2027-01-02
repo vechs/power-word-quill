@@ -152,15 +152,38 @@ struct Connection {
 }
 
 impl Shared {
+    // Never recover partially changed grants. A fresh Host loads the last
+    // durable trust snapshot. The socket list is used only to close handles.
+    fn access(&self) -> io::Result<std::sync::MutexGuard<'_, Access>> {
+        self.access.lock().map_err(|_| {
+            self.stopped.store(true, Ordering::Release);
+            self.disconnect(None);
+            io::Error::other("Restart Local Sync to reload device access.")
+        })
+    }
+
+    fn connections(&self) -> io::Result<std::sync::MutexGuard<'_, Vec<Connection>>> {
+        self.sockets.lock().map_err(|poisoned| {
+            self.stopped.store(true, Ordering::Release);
+            for connection in poisoned.into_inner().iter() {
+                let _ = connection.socket.shutdown(Shutdown::Both);
+            }
+            io::Error::other("Restart Local Sync to reconnect devices.")
+        })
+    }
+
     fn disconnect(&self, id: Option<&str>) {
-        for connection in self.sockets.lock().expect("sockets").iter() {
+        let Ok(sockets) = self.connections() else {
+            return;
+        };
+        for connection in sockets.iter() {
             if id.is_none() || connection.device.as_deref() == id {
                 let _ = connection.socket.shutdown(Shutdown::Both);
             }
         }
     }
     fn finish_admission(&self, key: usize, device: Option<String>) -> io::Result<()> {
-        let mut sockets = self.sockets.lock().expect("sockets");
+        let mut sockets = self.connections()?;
         let connection = sockets
             .iter_mut()
             .find(|s| s.key == key)
@@ -282,7 +305,7 @@ impl Host {
     /// Returns an error if secure randomness is unavailable.
     pub fn pair(&self) -> io::Result<String> {
         let token = secret()?;
-        let mut a = self.shared.access.lock().expect("trust");
+        let mut a = self.shared.access()?;
         let code = Endpoint {
             addr: self.addr,
             cert: a.trust.identity.cert.clone(),
@@ -297,14 +320,15 @@ impl Host {
     }
     /// Invalidate both a displayed code and any outstanding approval.
     pub fn cancel_pairing(&self) {
-        self.shared.access.lock().expect("trust").invite = None;
+        if let Ok(mut access) = self.shared.access() {
+            access.invite = None;
+        }
     }
     /// Device waiting for local approval.
     pub fn pending(&self) -> Option<Device> {
         self.shared
-            .access
-            .lock()
-            .expect("trust")
+            .access()
+            .ok()?
             .invitation()?
             .pending
             .as_ref()
@@ -314,7 +338,7 @@ impl Host {
     /// # Errors
     /// Fails for stale requests or if writing the allowlist fails.
     pub fn decide(&self, id: &str, approve: bool) -> io::Result<()> {
-        let mut access = self.shared.access.lock().expect("trust");
+        let mut access = self.shared.access()?;
         let pending = access
             .invitation()
             .and_then(|i| i.pending.as_ref())
@@ -338,13 +362,16 @@ impl Host {
     }
     /// Approved devices.
     pub fn devices(&self) -> Vec<Device> {
-        self.shared.access.lock().expect("trust").trust.devices()
+        self.shared
+            .access()
+            .map(|a| a.trust.devices())
+            .unwrap_or_default()
     }
     /// Remove a device and abort all its active connections.
     /// # Errors
     /// Fails if persisting the new allowlist fails.
     pub fn revoke(&self, id: &str) -> io::Result<()> {
-        let mut a = self.shared.access.lock().expect("trust");
+        let mut a = self.shared.access()?;
         a.trust.remove(&self.dir, id)?;
         self.shared.disconnect(Some(id));
         Ok(())
@@ -374,10 +401,17 @@ fn serve(shared: &Arc<Shared>, listener: &TcpListener, addr: SocketAddr) {
     let mdns = announce(addr);
     let counter = AtomicUsize::new(0);
     while shared.running() {
+        if shared.access.is_poisoned() {
+            shared.stopped.store(true, Ordering::Release);
+            shared.disconnect(None);
+            break;
+        }
         // Shut down expired sockets even when a worker is blocked inside TLS or
         // WebSocket I/O. The worker removes its reservation when it exits.
         {
-            let sockets = shared.sockets.lock().expect("sockets");
+            let Ok(sockets) = shared.connections() else {
+                break;
+            };
             let now = Instant::now();
             for connection in sockets.iter() {
                 if connection.deadline.is_some_and(|end| end <= now) {
@@ -394,7 +428,9 @@ fn serve(shared: &Arc<Shared>, listener: &TcpListener, addr: SocketAddr) {
             continue;
         }
         let worker = Arc::clone(shared);
-        let mut sockets = shared.sockets.lock().expect("sockets");
+        let Ok(mut sockets) = shared.connections() else {
+            break;
+        };
         if sockets.len() >= 12 || !shared.running() {
             continue;
         }
@@ -412,11 +448,9 @@ fn serve(shared: &Arc<Shared>, listener: &TcpListener, addr: SocketAddr) {
             .name("pwq-reader".into())
             .spawn(move || {
                 let _ = connection(&worker, stream, key);
-                worker
-                    .sockets
-                    .lock()
-                    .expect("sockets")
-                    .retain(|s| s.key != key);
+                if let Ok(mut sockets) = worker.connections() {
+                    sockets.retain(|s| s.key != key);
+                }
             })
             .is_err()
         {
@@ -434,7 +468,7 @@ fn connection(shared: &Shared, stream: TcpStream, key: usize) -> io::Result<()> 
     stream.set_nonblocking(false)?;
     configure(&stream)?;
     let config = {
-        let mut access = shared.access.lock().expect("trust");
+        let mut access = shared.access()?;
         let enrolling = access.invitation().is_some_and(|i| i.token.is_some());
         access.trust.tls(enrolling)?
     };
@@ -467,7 +501,7 @@ fn connection(shared: &Shared, stream: TcpStream, key: usize) -> io::Result<()> 
     };
     let id = digest(cert);
     {
-        let access = shared.access.lock().expect("trust");
+        let access = shared.access()?;
         if !access.approved(&id) {
             return Err(invalid());
         }
@@ -482,7 +516,7 @@ fn enroll(shared: &Shared, ws: &mut Socket, key: usize) -> io::Result<()> {
     };
     let id = digest(&cert);
     {
-        let mut a = shared.access.lock().expect("trust");
+        let mut a = shared.access()?;
         let invitation = a.invitation().ok_or_else(invalid)?;
         if !invitation
             .token
@@ -501,7 +535,7 @@ fn enroll(shared: &Shared, ws: &mut Socket, key: usize) -> io::Result<()> {
     }
     let result = await_decision(shared, ws, &id);
     // A dismissed mobile dialog or dropped network leaves no stale approval.
-    let mut access = shared.access.lock().expect("trust");
+    let mut access = shared.access()?;
     if access
         .invitation()
         .and_then(|i| i.pending.as_ref())
@@ -517,7 +551,7 @@ fn await_decision(shared: &Shared, ws: &mut Socket, id: &str) -> io::Result<()> 
     send(ws, &Event::Pending)?;
     while shared.running() {
         let event = {
-            let mut a = shared.access.lock().expect("trust");
+            let mut a = shared.access()?;
             if a.approved(id) {
                 Some(Event::Approved)
             } else if a

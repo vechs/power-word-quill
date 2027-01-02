@@ -40,7 +40,9 @@ impl SavedView {
             && !self.query.contains(char::is_control)
             && match self.screen {
                 Screen::Board(view) => view.checked() == view,
-                Screen::Timeline { subjects, .. } => subjects.valid(),
+                Screen::Timeline {
+                    calendar, subjects, ..
+                } => calendar.shareable() && subjects.valid(),
             }
     }
 

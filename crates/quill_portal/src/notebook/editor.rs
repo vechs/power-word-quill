@@ -1135,6 +1135,13 @@ impl App {
             payload["png"] = m["png"].clone();
         }
         if self.demo || kind == "knowledge" {
+            let date = |key| Some(self.get(key)).filter(|s| !s.is_empty());
+            if !quill_design::timeline::valid_server_range(
+                date("n:event_date"),
+                date("n:event_end"),
+            ) {
+                return Err("Choose a valid date range.");
+            }
             for key in ["event_date", "event_end"] {
                 let date = self.get(&format!("n:{key}"));
                 payload[key] = if date.is_empty() {

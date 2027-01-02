@@ -3,8 +3,13 @@
 use super::*;
 use crate::ui::library::recovery::sanitise;
 
+fn shareable_dates(item: &Material) -> bool {
+    quill_sync::knowledge::valid_server_range(item.event_date.as_deref(), item.event_end.as_deref())
+}
+
 fn portable(item: &Material) -> bool {
     item.valid()
+        && shareable_dates(item)
         && !item.id.is_nil()
         && item.visibility == Audience::Private
         && item.recipients.is_empty()
@@ -170,6 +175,9 @@ impl Entry {
 }
 
 fn upload(item: &Material, server: Option<&Material>) -> StorageResult<serde_json::Value> {
+    if !shareable_dates(item) {
+        return Err(unavailable().into());
+    }
     let mut budget = 5 * 699_052;
     let cover = item
         .png
@@ -257,6 +265,9 @@ impl Job {
         }
         let endpoint = format!("{}/{}", target.path(), entry.id);
         let server = data.items.iter().find(|m| m.id == entry.id);
+        if !self.keep.is_empty() && self.mode != Mode::Download {
+            return Err(unavailable().into());
+        }
         if self.mode == Mode::Upload {
             let body = upload(
                 book.items.get(entry.position).ok_or_else(unavailable)?,
@@ -268,9 +279,22 @@ impl Job {
                 return Err(unavailable().into());
             }
         } else {
-            self.downloaded = Some(download(server.ok_or_else(unavailable)?, |image| {
+            let server = server.ok_or_else(unavailable)?;
+            let mut copy = download(server, |image| {
                 api.get(&format!("{endpoint}/{image}?base={}", entry.base))
-            })?);
+            })?;
+            for field in &self.keep {
+                let here = book
+                    .items
+                    .get(entry.position)
+                    .filter(|item| item.id == entry.id && field.differs(item, server))
+                    .ok_or_else(unavailable)?;
+                field.retain(here, &mut copy);
+            }
+            if !local(&copy) || copy.circular(&book.items) {
+                return Err(unavailable().into());
+            }
+            self.downloaded = Some(copy);
         }
         self.accepted.insert(entry.id);
         Ok(())
@@ -377,6 +401,17 @@ mod tests {
             item.related = std::mem::take(&mut item.links);
         }
         Ok((p, book, Snapshot::for_test(user, "owner", items)))
+    }
+
+    #[test]
+    fn local_epoch_cannot_be_published() -> StorageResult<()> {
+        let (_, mut book, _) = fixture()?;
+        let item = &mut book.items[0];
+        item.event_date = Some("0000-02-29".into());
+        assert!(item.valid());
+        assert!(!portable(item));
+        assert!(upload(item, None).is_err());
+        Ok(())
     }
 
     #[test]

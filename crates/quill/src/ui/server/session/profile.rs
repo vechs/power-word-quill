@@ -178,16 +178,17 @@ impl Desktop {
             return;
         };
         let stop = Arc::clone(&panel.stop);
-        let req = self
-            .runtime
-            .spawn_blocking(move || api.put("account/settings", &body).ok());
+        let req = self.runtime.spawn_blocking(move || {
+            api.put("account/settings", &body)
+                .map_err(|e| crate::server::Fault::classify(e.as_ref()))
+        });
         cx.spawn(async move |this, cx| {
-            let result = req.await.ok().flatten();
+            let result = req.await.unwrap_or(Err(crate::server::Fault::Data));
             let _ = this.update(cx, |v, cx| {
                 if stop.load(Ordering::Acquire) || !Arc::ptr_eq(&stop, &v.server.stop) {
                     return;
                 }
-                if let Some(saved) = result {
+                if let Ok(saved) = result {
                     if let Some(profile) = v.server.appearance.as_mut() {
                         profile.base = saved;
                         profile.saving = false;
@@ -196,8 +197,19 @@ impl Desktop {
                 } else {
                     // A failed CAS is never retried over another device's changes.
                     v.server.appearance = None;
-                    v.error =
-                        Some(tr("Reopen account settings to review the latest changes.").into());
+                    use crate::server::Fault;
+                    v.error = Some(
+                        tr(match result {
+                            Err(Fault::Offline | Fault::Busy) => {
+                                "Settings save unconfirmed. Reconnect and review before retrying."
+                            }
+                            Err(Fault::Expired | Fault::Credential) => {
+                                "Your server session ended. Sign in again."
+                            }
+                            _ => "Reopen account settings to review the latest changes.",
+                        })
+                        .into(),
+                    );
                     v.load_personal(None, cx);
                     cx.notify();
                 }

@@ -4,6 +4,7 @@ use super::*;
 use crate::server::{Api, Profile};
 use quill_sync::replication::Manifest;
 
+mod merge;
 mod rich;
 mod view;
 
@@ -145,6 +146,7 @@ pub(in crate::ui::library) struct Review {
     pin: Pin,
     rows: Vec<Entry>,
     mode: Mode,
+    keep: BTreeSet<merge::Section>,
     chosen: BTreeSet<Uuid>,
     expanded: Option<Uuid>,
     page: usize,
@@ -154,6 +156,7 @@ pub(in crate::ui::library) struct Job {
     pin: Pin,
     selected: Vec<Entry>,
     mode: Mode,
+    keep: BTreeSet<merge::Section>,
     downloaded: Option<Material>,
     accepted: BTreeSet<Uuid>,
 }

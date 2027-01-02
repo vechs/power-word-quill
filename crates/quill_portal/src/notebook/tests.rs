@@ -328,6 +328,27 @@ fn changed_version_or_role_blocks_secret_reveal() {
 }
 
 #[test]
+fn year_zero_never_queues_a_knowledge_write() {
+    for (start, end) in [("0000-02-29", ""), ("2027-01-01", "0000-12-31")] {
+        let mut a = app();
+        a.tab = "Knowledge".into();
+        a.new_note("", "Find the lookout");
+        a.set("n:title", "The missing keeper");
+        a.set("n:category", "Event");
+        a.set("n:event_date", start);
+        a.set("n:event_end", end);
+        a.effects.clear();
+        a.notebook_action("n:save", "");
+        assert!(a.effects.is_empty());
+        assert_eq!(a.get("n:event_date"), start);
+        a.set("n:event_date", "2027-01-01");
+        a.set("n:event_end", "");
+        a.notebook_action("n:save", "");
+        assert_eq!(a.effects.len(), 1);
+    }
+}
+
+#[test]
 fn knowledge_sets_story_fields_but_never_secret_payloads() {
     let mut a = app();
     a.tab = "Knowledge".into();

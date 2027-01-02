@@ -11,7 +11,7 @@ where
 
 // Match the private journal's Gregorian YYYY-MM-DD format. The server image
 // builds from this crate alone and does not depend on desktop libraries.
-fn date(value: &str) -> bool {
+pub(crate) fn date(value: &str) -> bool {
     let b = value.as_bytes();
     if b.len() != 10
         || b[4] != b'-'

@@ -169,7 +169,9 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1],sys.argv[-1])
             api.shutdown()
 
 
-def chat_provider():
+def chat_provider(drain=False):
+    started = threading.Event()
+    finish = threading.Event()
     """Separate the worker lease and model key, including metadata on completion."""
     job, lease = str(uuid.uuid4()), str(uuid.uuid4())
     calls = []
@@ -189,6 +191,9 @@ def chat_provider():
                             usage=dict(prompt_tokens=10, completion_tokens=4, model="hidden"),
                             server_id="ignored")
                 calls.append("model")
+                if drain:
+                    started.set()
+                    assert finish.wait(10)
             else:
                 assert self.headers["Authorization"] == "Bearer worker_synthetic"
                 if self.path == "/api/v1/worker/claim":
@@ -215,7 +220,23 @@ def chat_provider():
                        PWQ_LLM_PROVIDER="openai-compatible", PWQ_OPENAI_MODEL="local/demo",
                        PWQ_OPENAI_API_KEY="model-key", PWQ_OPENAI_URL=origin + "/v1/chat/completions",
                        PWQ_LLM_CONTEXT_TOKENS="8192", PWQ_LLM_OUTPUT_TOKENS="256", PWQ_LLM_MODEL_LABEL="demo")
-            subprocess.run(["quill_worker", "--once"], env=env, check=True, timeout=12)
+            if drain:
+                with subprocess.Popen(["quill_worker"], env=env, stderr=subprocess.PIPE) as worker:
+                    try:
+                        assert started.wait(6)
+                        worker.terminate()
+                        # Hold the provider reply until the worker has handled TERM.
+                        import select
+                        assert select.select([worker.stderr], [], [], 5)[0]
+                        assert worker.stderr.readline().strip() == b"Worker draining."
+                        finish.set()
+                        assert worker.wait(timeout=8) == 0
+                    finally:
+                        finish.set()
+                        if worker.poll() is None:
+                            worker.kill()
+            else:
+                subprocess.run(["quill_worker", "--once"], env=env, check=True, timeout=12)
             assert calls == ["claim", "model", "complete"]
         finally:
             api.shutdown()
@@ -226,6 +247,8 @@ if __name__ == "__main__":
     parser.add_argument("--slow", action="store_true", help="Also test a stalled request across lease checks")
     options = parser.parse_args()
     chat_provider()
+    if os.name == "posix":
+        chat_provider(drain=True)
     if options.slow:
         exercise("stalled")
     for scenario in ["resume", "replaced", "offset", "cancelled", "clip", "clip-replaced", "probe-revoked", "resume-revoked", "checkpoints"]:

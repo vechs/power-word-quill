@@ -24,7 +24,7 @@ mod activity;
 pub(crate) use activity::Activity;
 mod audio;
 mod fault;
-pub(crate) use fault::Fault;
+pub(crate) use fault::{Fault, Startup};
 pub(crate) mod developer;
 #[cfg(target_os = "macos")]
 pub(crate) mod keychain;
@@ -665,13 +665,28 @@ pub(crate) enum Update {
     Review(Box<Review>),
 }
 
-impl Engine {
-    pub fn new(profile: Profile, api: Api) -> StorageResult<Self> {
-        if profile.url != api.url || !profile.workspace.owns(profile.campaign) {
-            return Err(invalid().into());
+fn read_checkpoint(dir: &Path) -> Result<BTreeMap<Uuid, Head>, Startup> {
+    let file = match std::fs::File::open(dir.join("heads.json")) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(_) => return Err(Startup::Storage),
+    };
+    serde_json::from_reader(io::BufReader::new(file)).map_err(|e| {
+        if e.is_io() {
+            Startup::Storage
+        } else {
+            Startup::Checkpoint
         }
-        let dir = profile.directory()?;
-        let heads = store::read(&dir.join("heads.json"))?.unwrap_or_default();
+    })
+}
+
+impl Engine {
+    pub fn new(profile: Profile, api: Api) -> Result<Self, Startup> {
+        if profile.url != api.url || !profile.workspace.owns(profile.campaign) {
+            return Err(Startup::Identity);
+        }
+        let dir = profile.directory().map_err(|_| Startup::Storage)?;
+        let heads = read_checkpoint(&dir)?;
         let live = Arc::new(Mutex::new(None));
         let source = sync_archive::scoped_library(
             profile.root.clone(),

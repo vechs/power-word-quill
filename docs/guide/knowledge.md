@@ -227,7 +227,7 @@ In the hybrid portal, use **Timeline → Custom calendar** with the same names a
 
 On desktop, choose **Timeline → Custom calendar**. Give the calendar a name, enter a month list such as `Dawn=32, Ember=40, Frost=30` and enter the weekdays in order, for example `Sun, Moon, Star, Tide, Sky`. Choose **Save calendar**. A year repeats the same 1–24 months of 1–60 days each. Weeks run continuously across month boundaries with 1–10 weekdays. Each name must be unique within its list and fit in 48 UTF-8 bytes.
 
-Use **In-world dates → Calendar** to browse. Enter `@0012-02-35` in an entry or story date range for 35 Ember in year 12. The first weekday of year zero maps to Gregorian `0000-01-01`. Unprefixed dates still use the Gregorian calendar. The stored day must fit between Gregorian years 0000 and 9999. Changing the calendar changes the display of existing dates and saved ranges. **Use Gregorian** restores the original labels. Recording dates and the combined timeline stay Gregorian.
+Use **In-world dates → Calendar** to browse. Enter `@0012-02-35` in an entry or story date range for 35 Ember in year 12. The first weekday of year zero maps to Gregorian `0000-01-01`. Unprefixed dates still use the Gregorian calendar. Private calendars can store Gregorian years 0000 through 9999. Server entries and synced Timeline views require Gregorian years 0001 through 9999. If a fantasy date falls in Gregorian year 0000, keep it local or choose a different date before sharing. PWQ never shifts existing dates automatically. Changing the calendar changes the display of existing dates and saved ranges. **Use Gregorian** restores the original labels. Recording dates and the combined timeline stay Gregorian.
 
 ### Reuse a world in another campaign
 

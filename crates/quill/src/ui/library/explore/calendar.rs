@@ -84,6 +84,17 @@ pub(super) struct Calendar {
     through: Option<Date>,
 }
 
+impl Calendar {
+    pub(super) fn shareable(&self) -> bool {
+        self.from.is_some() == self.through.is_some()
+            && self.from <= self.through
+            && [self.month, self.day, self.from, self.through]
+                .into_iter()
+                .flatten()
+                .all(|date| date.year() > 0)
+    }
+}
+
 pub(super) struct PeriodEditor {
     start: Field,
     end: Field,
@@ -584,6 +595,12 @@ mod tests {
         let legacy: Calendar =
             serde_json::from_str(r#"{"bars":true,"open":false}"#).expect("old calendar");
         assert!(legacy.bars && legacy.unfiltered());
+        assert!(legacy.shareable());
+        for key in ["month", "day", "from", "through"] {
+            let old: Calendar = serde_json::from_value(serde_json::json!({(key):"0000-01-01"}))
+                .expect("local calendar epoch");
+            assert!(!old.shareable());
+        }
     }
     #[test]
     fn event_spans_cover_leap_days_and_the_calendar_skips_empty_years() {

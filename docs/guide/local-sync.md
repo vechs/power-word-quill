@@ -46,3 +46,5 @@ In this synthetic 600-entry session the filters find 50 highlighted lines spoken
 ## If the computer is missing
 
 Keep the desktop app open and check that sharing is enabled. Allow local network access if prompted. Guest Wi-Fi can block connections between devices. Discovery uses Bonjour or mDNS and the connection uses a private IPv4 address with a TCP port in the range 49152–65535. A QR code includes the current address, so you can pair even if discovery is unavailable. After a network change, restart sharing and retry on the same network. Avoid public port forwarding.
+
+If the desktop loses access to its in-memory device permissions, it stops serving readers and closes the connections. Turn Local Sync off and back on to reload the last saved permissions. Review approved devices before continuing. A reader with unavailable in-memory state shows a storage error and withholds the snapshot until restarted.

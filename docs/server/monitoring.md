@@ -135,3 +135,9 @@ read-only access to that file with `PWQ_OPERATOR_CONFIG_REPORT`. Open
 The dashboard rereads the snapshot during refresh. It checks required setting
 names and presence, without connecting to providers or exposing values.
 Keep the dashboard's database login separate from application credentials.
+
+### Campaign review cleanup
+
+Each server checks expired intelligence leases every minute. Monitor `pwq_review_cleanup_last_success_seconds` per replica. Allow startup time, then investigate zero or a timestamp more than three minutes old. Inspect `pwq_review_cleanup_failures_total` by stage (begin, expire, commit or observe). An observation failure can follow a successful commit. The previous backlog gauge remains unchanged until the next successful reading.
+
+`pwq_review_oldest_expired_lease_seconds` reports the oldest still-running expired lease after cleanup. Zero means none remained at that reading. Check the success timestamp first. Investigate sustained growth before taking action on a worker. Do not replay a submission based on a failed cleanup sample.

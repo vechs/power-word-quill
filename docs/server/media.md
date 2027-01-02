@@ -389,3 +389,7 @@ To measure object requests and bytes, include `psql` on `PATH` and run `python3 
 To compare response sizes and request time, run `PWQ_PROFILE_JOB_LIST=1 python3 tests/server/media.py` with `PWQ_WHISPER_MODEL` unset. It generates 25 completed speech jobs with 3,600 synthetic segments each. The report shows response body bytes and median loopback request time over five reads of each list (full history, speech metadata, Jobs summary). This excludes speech decoding, browser rendering and network latency between machines.
 
 Use `python3 tests/server/worker.py` for interrupted downloads, exact reconstruction across three interrupted 4 MiB transfers, revoked leases, incorrect resume ranges, changed recordings and transient request failures. A synthetic four-hour WAV test also counts the downloaded bytes when transcribing its last 30 seconds. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.
+
+## Stopping a worker
+
+SIGTERM or Ctrl+C stops new claims. The worker continues the current request, heartbeat and completion path for up to 30 seconds. Give the process at least 45 seconds to stop. The Compose worker overlay sets this grace period. A timeout leaves an uncertain result. Check the job receipt and lease before explicitly retrying. The worker never starts a replacement job while draining.

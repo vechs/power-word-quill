@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 #[path = "../../quill_sync/src/knowledge/date.rs"]
 mod date;
-pub use date::valid_date;
+pub use date::{valid_date, valid_server_range};
 
 /// Select the meaning of an event's timestamp independently of the sort direction.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

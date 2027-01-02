@@ -52,7 +52,7 @@ impl Profile {
             Some(self.campaign),
         );
         let catalog = source.catalog()?;
-        let heads = store::read(&self.directory()?.join("heads.json"))?.unwrap_or_default();
+        let heads = read_checkpoint(&self.directory()?)?;
         let folder = campaigns::load(&self.root)?
             .into_iter()
             .find(|c| c.id == self.campaign)

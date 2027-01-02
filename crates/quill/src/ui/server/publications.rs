@@ -133,12 +133,16 @@ impl Panel {
     pub(super) fn connect_publications(&mut self, api: &Api) {
         for link in self.links_mut() {
             if let Some(profile) = &link.profile {
-                link.engine = Engine::new(profile.clone(), api.clone()).ok();
-                link.status = if link.engine.is_some() {
-                    "Connecting…"
-                } else {
-                    "Check the URL, token and workspace access."
-                };
+                match Engine::new(profile.clone(), api.clone()) {
+                    Ok(engine) => {
+                        link.engine = Some(engine);
+                        link.status = "Connecting…";
+                    }
+                    Err(issue) => {
+                        link.engine = None;
+                        link.status = issue.status();
+                    }
+                }
             }
         }
     }
@@ -233,9 +237,11 @@ impl Desktop {
         self.server.busy = true;
         self.server.confirm = None;
         let stop = Arc::clone(&self.server.stop);
-        let job = self.runtime.spawn_blocking(move || api.workspaces().ok());
+        let job = self
+            .runtime
+            .spawn_blocking(move || diagnosis::workspaces(&api));
         cx.spawn(async move |this, cx| {
-            let result = job.await.ok().flatten();
+            let result = job.await.unwrap_or(Err(LoginIssue::Interrupted));
             let _ = this.update(cx, |app, cx| {
                 if stop.load(Ordering::Acquire) || !Arc::ptr_eq(&stop, &app.server.stop) {
                     return;
@@ -247,7 +253,7 @@ impl Desktop {
                 let Some(api) = app.server.client_for(&url, &stop) else {
                     return;
                 };
-                if let Some(mut workspaces) = result {
+                if let Ok(mut workspaces) = result {
                     if app.server.choices.is_none() {
                         app.saved_servers.connected(&url, None);
                         app.persist_servers();
@@ -267,8 +273,10 @@ impl Desktop {
                         api,
                         workspaces,
                     });
-                } else if app.showing_server() {
-                    app.error = Some(tr("Could not load shared sessions.").into());
+                } else if let Err(issue) = result
+                    && app.showing_server()
+                {
+                    app.error = Some(tr(issue.status()).into());
                 }
                 cx.notify();
             });

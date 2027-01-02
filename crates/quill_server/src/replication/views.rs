@@ -104,36 +104,6 @@ fn board(v: &Value) -> bool {
         && (v["focus"].is_null() || v["focus"].as_u64().is_some_and(|i| i < lanes))
 }
 
-fn valid_date(date: &str) -> bool {
-    let bytes = date.as_bytes();
-    if bytes.len() != 10
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || !bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| matches!(i, 4 | 7) || b.is_ascii_digit())
-    {
-        return false;
-    }
-    let (Ok(year), Ok(month), Ok(day)) = (
-        date[..4].parse::<u16>(),
-        date[5..7].parse::<u8>(),
-        date[8..].parse::<u8>(),
-    ) else {
-        return false;
-    };
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let end = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => 0,
-    };
-    (1..=end).contains(&day)
-}
-
 fn timeline(v: &Value) -> bool {
     let c = &v["calendar"];
     let subjects = &v["subjects"];
@@ -148,7 +118,7 @@ fn timeline(v: &Value) -> bool {
         && c["bars"].is_boolean()
         && ["month", "day", "from", "through"]
             .iter()
-            .all(|k| c[*k].is_null() || c[*k].as_str().is_some_and(valid_date))
+            .all(|k| c[*k].is_null() || c[*k].as_str().is_some_and(crate::materials::story::date))
         && c["from"].is_null() == c["through"].is_null()
         && c["from"].as_str() <= c["through"].as_str()
         && fields(subjects, &["first", "second", "both"])
@@ -327,6 +297,10 @@ mod tests {
             (
                 "/saved/1/screen/Timeline/calendar/from",
                 json!("2027-02-29"),
+            ),
+            (
+                "/saved/1/screen/Timeline/calendar/from",
+                json!("0000-01-01"),
             ),
             ("/saved/1/screen/Timeline/calendar/through", Value::Null),
             (

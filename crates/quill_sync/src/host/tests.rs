@@ -253,3 +253,37 @@ fn revoking_one_of_two_identically_named_phones_keeps_the_other_live() -> io::Re
     assert_eq!(host.devices()[0].id, kept);
     Ok(())
 }
+
+#[test]
+fn poisoned_grants_disable_pairing_and_disconnect_readers() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let host = Host::listen(
+        dir.path(),
+        Arc::new(Example(Mutex::new(1))),
+        Ipv4Addr::LOCALHOST,
+    )?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let mut peer = TcpStream::connect(listener.local_addr()?)?;
+    peer.set_read_timeout(Some(Duration::from_secs(2)))?;
+    host.shared.connections()?.push(Connection {
+        key: 77,
+        device: None,
+        socket: listener.accept()?.0,
+        deadline: None,
+    });
+    let shared = Arc::clone(&host.shared);
+    assert!(
+        thread::spawn(move || {
+            let _guard = shared.access.lock().expect("test access");
+            panic!("simulated interruption");
+        })
+        .join()
+        .is_err()
+    );
+    assert!(host.pair().is_err());
+    assert!(host.pending().is_none());
+    assert!(host.devices().is_empty());
+    assert!(!host.shared.running());
+    assert_eq!(std::io::Read::read(&mut peer, &mut [0])?, 0);
+    Ok(())
+}
