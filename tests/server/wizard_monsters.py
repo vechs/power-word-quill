@@ -100,3 +100,10 @@ def collections(west, east, ws, owner, gm, path, call, template, renew):
         legacy = dict(source, base=1, id=created["id"], version=1)
         api(east, sibling, owner, legacy, status=409)
         assert api(west, sibling, owner, dict(legacy, strike_ranges=True))["version"] == 2
+        aura = dict(key="Aura", radius=30, slug="frightful-presence", traits=["emotion", "fear", "mental"])
+        passive = dict(name="Dread", description="A chilling presence.", rules=[aura])
+        newer = dict(template, passives=[passive])
+        created = api(west, sibling, owner, dict(source, base=1, draft=newer))
+        legacy = dict(source, base=1, id=created["id"], version=1, strike_ranges=True)
+        api(east, sibling, owner, legacy, status=409)
+        assert api(west, sibling, owner, dict(legacy, wizard_rule_profiles=True))["version"] == 2

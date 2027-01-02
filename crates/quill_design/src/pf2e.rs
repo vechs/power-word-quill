@@ -224,6 +224,68 @@ pub fn loot(level: i32, size: i32, xp: i32) -> Option<String> {
     })
 }
 
+/// Expand only the supported parameters. Imported properties can never choose
+/// an arbitrary Actor path, adjustment, predicate or resistance exception.
+#[must_use]
+pub fn profile_rule(profile: &str, fields: &serde_json::Value) -> Option<serde_json::Value> {
+    use serde_json::json;
+    Some(match profile {
+        "FrightfulPresence" => {
+            let radius = fields["radius"]
+                .as_u64()
+                .filter(|n| (1..=240).contains(n))?;
+            json!({"key":"Aura","slug":"frightful-presence","radius":radius,
+                "traits":["emotion","fear","mental"]})
+        }
+        "SaveResilience" => {
+            let selector = fields["selector"]
+                .as_str()
+                .filter(|s| matches!(*s, "fortitude" | "reflex" | "will"))?;
+            json!({"key":"AdjustDegreeOfSuccess","selector":selector,"adjustment":{"all":"one-degree-better"}})
+        }
+        "VoidHealing" => json!({"key":"ActiveEffectLike","mode":"override",
+            "path":"system.attributes.hp.negativeHealing","value":true}),
+        "PhysicalResistance" => {
+            let value = fields["value"].as_u64().filter(|n| (1..=50).contains(n))?;
+            json!({"key":"Resistance","type":"physical","value":value,
+                "exceptions":[{"definition":["item:magical","damage:type:bludgeoning"],
+                    "label":"PF2E.IWR.Custom.MagicalBludgeoning"}]})
+        }
+        _ => return None,
+    })
+}
+
+/// A round-trip comparison rejects extra conditions and unsupported variations.
+#[must_use]
+pub fn rule_profile(rule: &serde_json::Value) -> Option<&'static str> {
+    let profile = match rule["key"].as_str()? {
+        "Aura" => "FrightfulPresence",
+        "AdjustDegreeOfSuccess" => "SaveResilience",
+        "ActiveEffectLike" => "VoidHealing",
+        "Resistance" if rule["type"] == "physical" => "PhysicalResistance",
+        _ => return None,
+    };
+    (profile_rule(profile, rule)?.eq(rule)).then_some(profile)
+}
+
+/// Check only active Rule Elements, never inert preservation records or prose.
+#[must_use]
+pub fn uses_rule_profiles(draft: &serde_json::Value) -> bool {
+    fn contains(row: &serde_json::Value) -> bool {
+        row["rules"]
+            .as_array()
+            .is_some_and(|rules| rules.iter().any(|r| rule_profile(r).is_some()))
+    }
+    contains(draft)
+        || ["items", "effects", "actions", "passives"]
+            .iter()
+            .any(|key| {
+                draft[key]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(contains))
+            })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

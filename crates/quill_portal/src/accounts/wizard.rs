@@ -296,11 +296,12 @@ impl App {
             body["source_ids"] = json!(state.source_ids);
         }
         // Older servers reject unknown request fields.
-        if matches!(tag, "a:wizard-save" | "a:wizard-monster-saved")
-            && body.get("id").is_some()
-            && state.data["strike_ranges"] == true
-        {
-            body["strike_ranges"] = json!(true);
+        if matches!(tag, "a:wizard-save" | "a:wizard-monster-saved") && body.get("id").is_some() {
+            for capability in ["strike_ranges", "wizard_rule_profiles"] {
+                if state.data[capability] == true {
+                    body[capability] = json!(true);
+                }
+            }
         }
         state.pending = tag.into();
         let path = format!(
@@ -763,7 +764,7 @@ impl App {
                     }
                     w.step = Step::Sending;
                     w.approved = json!({"draft":{"kind":expected["kind"]}});
-                    self.effect(json!({"kind":"a:wizard-send","epoch":self.accounts.wizard.epoch,
+                    self.effect(json!({"kind":"a:wizard-send","requiresRuleProfiles":quill_design::pf2e::uses_rule_profiles(&data["draft"]),"epoch":self.accounts.wizard.epoch,
                         "relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"approval":approval}));
                 } else if tag == "a:wizard-review" {
                     w.approved = data;
@@ -772,7 +773,7 @@ impl App {
                     && let Some(key) = self.fields.remove("wizard-token")
                 {
                     w.step = Step::Sending;
-                    self.effect(json!({"kind":"a:wizard-send","epoch":self.accounts.wizard.epoch,"relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"token":key}));
+                    self.effect(json!({"kind":"a:wizard-send","requiresRuleProfiles":quill_design::pf2e::uses_rule_profiles(&data["draft"]),"epoch":self.accounts.wizard.epoch,"relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"token":key}));
                 }
             }
             "a:wizard-destinations" => {

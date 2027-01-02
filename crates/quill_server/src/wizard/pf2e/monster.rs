@@ -362,6 +362,43 @@ mod tests {
     }
 
     #[test]
+    fn profile_rules_preserve_only_exact_native_automation() {
+        let rows = json!([
+            {"key":"Aura","slug":"frightful-presence","radius":60,"traits":["emotion","fear","mental"]},
+            {"key":"AdjustDegreeOfSuccess","selector":"reflex","adjustment":{"all":"one-degree-better"}},
+            {"key":"ActiveEffectLike","mode":"override","path":"system.attributes.hp.negativeHealing","value":true},
+            {"key":"Resistance","type":"physical","value":15,"exceptions":[{"definition":["item:magical","damage:type:bludgeoning"],"label":"PF2E.IWR.Custom.MagicalBludgeoning"}]},
+            {"key":"RollOption","domain":"all","option":"self:warded"}
+        ]);
+        assert!(validate_rules(&rows));
+        for (field, value) in [
+            ("/0/radius", json!(241)),
+            ("/0/traits", json!(["mental"])),
+            ("/1/selector", json!("ac")),
+            (
+                "/1/adjustment",
+                json!({"all":"one-degree-better","success":"to-critical-success"}),
+            ),
+            ("/2/path", json!("system.attributes.hp.max")),
+            ("/2/value", json!(false)),
+            ("/3/value", json!("@actor.level")),
+            ("/3/exceptions/0/definition", json!(["item:magical"])),
+        ] {
+            let mut invalid = rows.clone();
+            *invalid.pointer_mut(field).expect("field") = value;
+            assert!(!validate_rules(&invalid), "{field}");
+        }
+        for index in 0..4 {
+            let mut conditional = rows.clone();
+            conditional[index]["predicate"] = json!(["self:warded"]);
+            assert!(!validate_rules(&conditional));
+        }
+        assert!(!validate_rules(
+            &json!([{"key":"Resistance","type":"physical","value":15}])
+        ));
+    }
+
+    #[test]
     fn restricted_rules_accept_literals_and_reject_unsupported_predicates_atomically() {
         let mut rows = json!([
             {"key":"FlatModifier","selector":"strike-attack-roll","type":"status","value":"@actor.level","predicate":["self:trait:fire"]},

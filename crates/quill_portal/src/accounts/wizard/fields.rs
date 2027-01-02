@@ -193,6 +193,14 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             ("name", "Name", Text("")),
             ("description", "Description", Description),
         ],
+        "FrightfulPresence" => &[("radius", "Radius (ft)", Number(1, 240, 60))],
+        "SaveResilience" => &[(
+            "selector",
+            "Saving throw",
+            Choice(&["will", "reflex", "fortitude"]),
+        )],
+        "VoidHealing" => &[],
+        "PhysicalResistance" => &[("value", "Resistance", Number(1, 50, 10))],
         "FlatModifier" => &[
             (
                 "selector",

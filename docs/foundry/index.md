@@ -94,6 +94,17 @@ Open an item, or expand an action, equipment entry, passive or effect on a monst
 
 Under **All conditions**, enter comma-separated roll options. Every term must match. For example, `self:in-water, target:trait:fire` requires both options on the roll. Verify that the intended roll actually supplies them. A trigger, requirement or action cost alone does not switch a rule on and off. If the controls cannot express the full condition, describe it for the GM and leave the automation out.
 
+The editor also offers four PF2e presets for specific automations. Add each one to the ability that owns it. PWQ recognises the exact Rule Elements in the template, so renaming the ability leaves its behaviour intact.
+
+| Preset | What to check |
+| --- | --- |
+| **Frightful presence** | Set the aura radius in feet (1–240). The aura carries the emotion, fear and mental traits. A visible numeric Will DC in the description remains readable as text. The radius alone does not roll a save. |
+| **Mythic resilience** | Choose Fortitude, Reflex or Will. Add one rule per affected save. Each improves all outcomes on that save by one degree. |
+| **Void healing** | Enables the creature’s void healing attribute. |
+| **Physical resistance** | Set the amount (1–50). Only damage that is both magical and bludgeoning bypasses this resistance. Add this separately when a void healing ability also grants it. |
+
+These presets have fixed conditions. PWQ skips unsupported variations rather than silently deleting extra conditions. Check the omission list before saving. To recover mechanics lost on an earlier import, start a new copy from the original template after refreshing the catalogue or index, or add the missing presets manually. Updating an existing installation leaves previous Actors and saved drafts unchanged.
+
 **Preserved mechanics** are read-only structured details for GMs. They can travel with an authorised PWQ copy. They never run as rules and stay out of AI requests, MCP responses and Foundry submissions. Review the omission list as well. Some mechanics cannot safely be retained at all.
 
 [Ask for a Rule Element suggestion](../server/collaboration.md#ask-for-a-rule-element-suggestion) for one saved action or [review a creation in Foundry](../server/collaboration.md#create-a-document-in-foundry). Saving a creation to the Campaign Library works without a connected world.

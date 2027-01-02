@@ -208,3 +208,27 @@ pub const RULES: &[(&str, &str)] = &[
     ("RollOption", "Roll option"),
     ("DamageDice", "Damage dice"),
 ];
+
+/// Presets use exact native rule shapes. Their editor IDs are never PF2e keys.
+pub const RULE_PROFILES: &[(&str, &str, &str)] = &[
+    (
+        "FrightfulPresence",
+        "Frightful presence",
+        "Aura with emotion, fear and mental traits.",
+    ),
+    (
+        "SaveResilience",
+        "Mythic resilience",
+        "Improve every result for this save by one degree.",
+    ),
+    (
+        "VoidHealing",
+        "Void healing",
+        "Enable void healing for this creature.",
+    ),
+    (
+        "PhysicalResistance",
+        "Physical resistance",
+        "Except damage that is both magical and bludgeoning.",
+    ),
+];

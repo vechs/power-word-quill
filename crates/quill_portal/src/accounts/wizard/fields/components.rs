@@ -5,7 +5,8 @@ use super::*;
 use quill_design::pf2e_editor::ATTACK_LIMIT;
 use quill_design::{
     Glyph,
-    pf2e_editor::{RULE_LIMIT, RULES, Section, sections},
+    pf2e::{profile_rule, rule_profile},
+    pf2e_editor::{RULE_LIMIT, RULE_PROFILES, RULES, Section, sections},
 };
 
 #[derive(Default)]
@@ -67,6 +68,9 @@ impl Parts {
 }
 
 pub(in super::super) fn supported_rule(v: &Value) -> bool {
+    if rule_profile(v).is_some() {
+        return true;
+    }
     let kind = s(v, "key");
     let spec = specs("pf2e", kind);
     RULES.iter().any(|(key, _)| *key == kind)
@@ -183,12 +187,21 @@ impl App {
             return;
         }
         for rule in rules {
-            self.add_rule(target, s(rule, "key"), rule);
+            self.add_rule(
+                target,
+                rule_profile(rule).unwrap_or_else(|| s(rule, "key")),
+                rule,
+            );
         }
     }
 
     fn add_rule(&mut self, target: &str, kind: &str, v: &Value) {
-        let Some(&(kind, _)) = RULES.iter().find(|(k, _)| *k == kind) else {
+        let Some(kind) = RULES
+            .iter()
+            .map(|r| r.0)
+            .chain(RULE_PROFILES.iter().map(|r| r.0))
+            .find(|k| *k == kind)
+        else {
             return;
         };
         let parts = &mut self.accounts.wizard.parts;
@@ -318,7 +331,11 @@ impl App {
                 if v["value"] == 0 {
                     return Err("A flat modifier must be positive or negative.".into());
                 }
-                v["key"] = json!(rule.kind);
+                if RULE_PROFILES.iter().any(|r| r.0 == rule.kind) {
+                    v = profile_rule(rule.kind, &v).ok_or("Check the Rule Element settings.")?;
+                } else {
+                    v["key"] = json!(rule.kind);
+                }
                 values.push(v);
             }
             data["rules"] = Value::Array(values);
@@ -363,27 +380,40 @@ impl App {
 
     fn rule_form(&self, rows: &mut Vec<Node>, owner: &str, rules: &[Rule]) {
         rows.push(caption("strong", "Rule Elements"));
-        if !rules.is_empty() {
+        if rules
+            .iter()
+            .any(|rule| RULES.iter().any(|r| r.0 == rule.kind))
+        {
             rows.push(caption("small","All listed roll options must match. Leave conditions blank for an unconditional rule."));
         }
         for rule in rules {
+            let preset = RULE_PROFILES.iter().find(|r| r.0 == rule.kind);
             rows.push(row(vec![
-                text("strong", rule.kind),
+                text("strong", preset.map_or(rule.kind, |r| r.1)),
                 tool_icon(
                     "Remove Rule Element",
                     format!("a:wizard-pf:unrule:{owner}:{}", rule.prefix),
                     Glyph::Remove,
                 ),
             ]));
-            rows.push(self.wizard_grid(rule.kind, &rule.prefix));
+            if let Some((_, _, help)) = preset {
+                rows.push(caption("small", help));
+            }
+            if !specs("pf2e", rule.kind).is_empty() {
+                rows.push(self.wizard_grid(rule.kind, &rule.prefix));
+            }
         }
         if rules.len() < RULE_LIMIT {
+            let add = |key: &str, label: &'static str| {
+                command(label, format!("a:wizard-pf:rule:{owner}:{key}")).glyph(Glyph::Add.path())
+            };
             rows.push(row(RULES
                 .iter()
-                .map(|(key, label)| {
-                    command(label, format!("a:wizard-pf:rule:{owner}:{key}"))
-                        .glyph(Glyph::Add.path())
-                })
+                .map(|(key, label)| add(key, label))
+                .collect()));
+            rows.push(row(RULE_PROFILES
+                .iter()
+                .map(|(key, label, _)| add(key, label))
                 .collect()));
         }
     }
@@ -669,6 +699,25 @@ impl App {
 
 pub(in super::super) fn rule_details(rows: &mut Vec<Node>, data: &Value) {
     for rule in arr(data, "rules") {
+        if let Some(profile) = rule_profile(rule) {
+            let summary = match profile {
+                "FrightfulPresence" => format!(
+                    "Frightful presence · {} ft · emotion, fear, mental",
+                    rule["radius"]
+                ),
+                "SaveResilience" => format!(
+                    "Mythic resilience · {} · one degree better",
+                    s(rule, "selector")
+                ),
+                "PhysicalResistance" => format!(
+                    "Physical resistance {} · except magical bludgeoning",
+                    rule["value"]
+                ),
+                _ => "Void healing".to_owned(),
+            };
+            rows.push(text("small", summary));
+            continue;
+        }
         let mut summary = match s(rule, "key") {
             "FlatModifier" => format!(
                 "Flat modifier · {} · {} · {}",

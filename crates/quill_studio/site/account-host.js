@@ -406,7 +406,7 @@ function stopWizard() {
     clearTimeout(old?.timeout)
     old?.socket?.close()
 }
-function sendWizard({epoch,relay,world,token,draft,approval}) {
+function sendWizard({epoch,relay,world,token,draft,approval,requiresRuleProfiles}) {
     const current=wizard
     if(!current || current.epoch!==epoch || current.socket || current.reader)return
     let submitted=false,legacyEncounter=false
@@ -455,6 +455,7 @@ function sendWizard({epoch,relay,world,token,draft,approval}) {
                 if(!submitted && message.op==='ready') {
                     const features=Array.isArray(message.features)?message.features:null
                     if(approval && !features?.includes('wizard_grant'))return failed()
+                    if(requiresRuleProfiles && !features?.includes('wizard_rule_profiles'))return finish('unsupported_profiles')
                     if(draft.game_notices && !features?.includes('wizard_notices'))return finish('unsupported_notices')
                     if(draft.artwork && !features?.includes('wizard_artwork'))return finish('unsupported_artwork')
                     if([draft,...(draft.attacks||[])].some(a=>a.range_increment!=null || a.range_max!=null)

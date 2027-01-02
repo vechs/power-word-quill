@@ -24,8 +24,9 @@ ISO_PERIODS = {"PT1M": "minute", "PT10M": "10-minutes", "PT1H": "hour", "P1D": "
                "P1W": "week", "P1M": "month", "P1Y": "year"}
 PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
 FORMAT = 6
-# Rebuild stale indexes after adding optional fields without breaking older readers.
 PROJECTION = "reviewed-content-v1"
+# Bump when the generated mechanics change independently of either reader format.
+MECHANICS_REVISION = 2
 MAX_LIST = 256
 KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
 # Match the public draft contract. Never use the first damage roll as a stand-in
@@ -248,6 +249,35 @@ def project(doc, glossary=None, targets=None):
     return row
 
 
+def native_passive_rule(rule):
+    """Only exact v14 shapes supported by the wizard and connector."""
+    key = rule.get("key")
+    if key == "Aura":
+        radius = rule.get("radius")
+        return (set(rule) == {"key", "radius", "slug", "traits"}
+                and type(radius) is int and 1 <= radius <= 240
+                and rule["slug"] == "frightful-presence"
+                and rule["traits"] == ["emotion", "fear", "mental"])
+    if key == "AdjustDegreeOfSuccess":
+        return (set(rule) == {"key", "selector", "adjustment"}
+                and rule["selector"] in ("will", "reflex", "fortitude")
+                and rule["adjustment"] == {"all": "one-degree-better"})
+    if key == "ActiveEffectLike":
+        return (set(rule) == {"key", "mode", "path", "value"}
+                and rule["mode"] == "override"
+                and rule["path"] == "system.attributes.hp.negativeHealing"
+                and rule["value"] is True)
+    if key == "Resistance":
+        value = rule.get("value")
+        return (set(rule) == {"key", "type", "value", "exceptions"}
+                and rule["type"] == "physical" and type(value) is int and 1 <= value <= 50
+                and rule["exceptions"] == [{
+                    "definition": ["item:magical", "damage:type:bludgeoning"],
+                    "label": "PF2E.IWR.Custom.MagicalBludgeoning",
+                }])
+    return False
+
+
 def simple_rules(data):
     # Never turn a conditional modifier into an unconditional one by dropping fields.
     source = data.get("rules")
@@ -258,6 +288,10 @@ def simple_rules(data):
         if not isinstance(raw, dict):
             return []
         rule = raw.copy()
+        # Check before normalizing legacy fields. No predicates or array selectors here.
+        if native_passive_rule(rule):
+            result.append(rule)
+            continue
         for key in ("selector", "type"):
             if isinstance(rule.get(key), list) and len(rule[key]) == 1:
                 rule[key] = rule[key][0]
@@ -992,6 +1026,7 @@ def refresh(args):
             # Replace a damaged cache or one produced for a different deployment mode.
             if (not discover and isinstance(current, dict) and manifest_matches(current) and current.get('system') == 'pf2e'
                     and current.get('format') == (7 if mode else FORMAT) and current.get('projection') == ('policy-mechanics-v1' if mode else PROJECTION)
+                    and current.get('mechanics_revision') == MECHANICS_REVISION
                     and current.get('revision') == rev and current.get('review')==digest(config if mode else policy)
                     and (args.output.stat().st_mode & 0o777) == (0o644 if args.container_readable else 0o600)):
                 return
@@ -1011,6 +1046,7 @@ def refresh(args):
         publish(index,args.output)
         print('Private review candidates',len(index['candidates']))
         return
+    index["mechanics_revision"] = MECHANICS_REVISION
     publish(index,args.output,container_readable=args.container_readable)
     print('PF2e cache updated',len(index['entries']),flush=True)
 

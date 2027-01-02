@@ -7,6 +7,18 @@ pub(crate) use super::combat::{
 };
 use super::*;
 
+// Use the same canonical forms for MCP schemas and model instructions.
+// The instances contain no campaign data or user-supplied field names.
+pub(crate) fn rule_profile_examples() -> [Value; 4] {
+    [
+        ("FrightfulPresence", json!({"radius":30})),
+        ("SaveResilience", json!({"selector":"will"})),
+        ("VoidHealing", json!({})),
+        ("PhysicalResistance", json!({"value":5})),
+    ]
+    .map(|(name, fields)| combat::profile_rule(name, &fields).expect("valid static PF2e example"))
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "key", deny_unknown_fields)]
 pub(super) enum Rule {
@@ -46,6 +58,10 @@ pub(super) enum Rule {
         #[serde(default, deserialize_with = "nonempty")]
         predicate: Vec<String>,
     },
+    // Some profiles share a key with a simpler rule (e.g. Resistance).
+    // Validate the original object, including every nested field.
+    #[serde(untagged)]
+    Profile(Value),
 }
 
 pub(super) fn rules(rows: &[Rule]) -> bool {
@@ -53,6 +69,7 @@ pub(super) fn rules(rows: &[Rule]) -> bool {
         |predicate: &[String]| predicate.len() <= 16 && predicate.iter().all(|s| slug(s, b":_-"));
     rows.len() <= MAX_RULES
         && rows.iter().all(|row| match row {
+            Rule::Profile(value) => combat::rule_profile(value).is_some(),
             Rule::FlatModifier {
                 selector,
                 r#type,

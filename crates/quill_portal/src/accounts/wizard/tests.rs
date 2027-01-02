@@ -1173,11 +1173,13 @@ fn reusable_monsters_are_private_by_default_and_version_bound() {
         app.set("wizard-scope", "campaign");
         app.accounts_action("a:wizard-monster:share", "");
         app.accounts.wizard.data["strike_ranges"] = json!(true);
+        app.accounts.wizard.data["wizard_rule_profiles"] = json!(true);
         app.accounts_action("a:wizard-save", "");
         let edit = &last(&app)["body"];
         assert_eq!(edit["scope"], scope);
         assert_eq!(edit["id"], "secret-id");
         assert_eq!(edit["strike_ranges"], true);
+        assert_eq!(edit["wizard_rule_profiles"], true);
         assert_eq!(edit["version"], 3);
         assert_eq!(edit["shared"] == true, scope == "workspace");
     }
@@ -1560,4 +1562,75 @@ fn selected_live_action_imports_mechanics_without_the_directory_or_grant() {
     assert_eq!(draft["actions"][0]["cost"], "reaction");
     assert_eq!(app.accounts.wizard.source_ids, ["foundry:scope:Book"]);
     assert!(!draft.to_string().contains("handle"));
+}
+
+#[test]
+fn exact_profiles_roundtrip_without_turning_exceptions_into_unconditional_resistance() {
+    let mut app = open();
+    let mut draft: Value =
+        serde_json::from_str(include_str!("pf2e-rule-profiles.json")).expect("shared fixture");
+    draft["adjustment"] = json!("normal");
+    assert!(quill_design::pf2e::uses_rule_profiles(&draft));
+    for _ in 0..2 {
+        app.wizard_edit("monster", &draft);
+        assert_eq!(app.wizard_draft().expect("complete profiles"), draft);
+    }
+    for (i, j, field, bad) in [
+        (0, 0, "radius", json!(0)),
+        (0, 0, "predicate", json!(["target:enemy"])),
+        (1, 0, "adjustment", json!({"success":"one-degree-better"})),
+        (1, 1, "selector", json!("all")),
+        (2, 0, "path", json!("system.attributes.hp.max")),
+        (2, 1, "exceptions", json!([])),
+    ] {
+        let mut rule = draft["passives"][i]["rules"][j].clone();
+        rule[field] = bad;
+        assert!(!fields::supported_rule(&rule));
+    }
+}
+
+#[test]
+fn presets_can_be_authored_edited_and_removed_individually() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:item", "");
+    app.set("wizard-name", "Moonstone");
+    for key in [
+        "FrightfulPresence",
+        "SaveResilience",
+        "SaveResilience",
+        "VoidHealing",
+        "PhysicalResistance",
+    ] {
+        app.accounts_action(&format!("a:wizard-pf:rule:item:{key}"), "");
+    }
+    app.set("wizard-rule-0-radius", "0");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-rule-0-radius", "45");
+    app.set("wizard-rule-2-selector", "fortitude");
+    app.set("wizard-rule-4-value", "12");
+    let draft = app.wizard_draft().expect("authored profiles");
+    let rules = arr(&draft, "rules");
+    assert_eq!(rules.len(), 5);
+    assert_eq!(rules[0]["radius"], 45);
+    assert_eq!(rules[1]["selector"], "will");
+    assert_eq!(rules[2]["selector"], "fortitude");
+    assert_eq!(rules[3]["value"], true);
+    assert_eq!(rules[4]["value"], 12);
+    let mut nodes = Vec::new();
+    fields::rule_details(&mut nodes, &draft);
+    let summary = format!("{nodes:?}");
+    for label in [
+        "45 ft",
+        "fortitude · one degree better",
+        "Void healing",
+        "12 · except magical bludgeoning",
+    ] {
+        assert!(summary.contains(label), "{label}");
+    }
+    app.accounts_action("a:wizard-pf:unrule:item:rule-1", "");
+    let edited = app.wizard_draft().expect("one save removed");
+    assert_eq!(
+        edited["rules"],
+        json!([rules[0], rules[2], rules[3], rules[4]])
+    );
 }

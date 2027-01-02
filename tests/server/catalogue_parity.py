@@ -32,6 +32,11 @@ npc = dict(name="Guard 0", type="npc", img="private.webp", system=dict(
 item = dict(name="Key",type="equipment",system=dict(publication=publication,level=dict(value=1),
     price=dict(value=dict(gp=3)),bulk=dict(value=0.1),traits=dict(rarity="common"),
     rules=[dict(key="Resistance",type="fire",value=1,predicate=["self:outdoors"])]))
+fixture = Path("crates/quill_portal/src/accounts/wizard/pf2e-rule-profiles.json")
+profiles = json.loads((root/fixture).read_text())["passives"]
+assert profiles == json.loads((connector/"tests/pf2e-rule-profiles.json").read_text())["passives"]
+npc["items"].extend(dict(type="action", name=part["name"], system=dict(
+    actionType=dict(value="passive"), rules=part["rules"])) for part in profiles)
 count = 10000
 project = runpy.run_path(str(root/"scripts/pf2e-cache.py"))["projection"]
 def operator(doc):
@@ -42,6 +47,7 @@ entries = [operator(dict(npc,name=f"Guard {i}")) for i in range(count)]
 print("Operator Python projection ms",round(1000*(perf_counter()-start),2))
 print("Operator 20 full entry bytes",len(json.dumps(entries[:20],separators=(",",":")).encode()))
 expected = [entries[0]["draft"],operator(item)["draft"]]
+assert [p["rules"] for p in expected[0]["passives"]] == [p["rules"] for p in profiles]
 live = json.loads(subprocess.check_output(["node",connector/"tests/bench-catalogue.mjs"],
     input=json.dumps(dict(npc=npc,item=item,count=count)),text=True))
 print("Connector",live["stats"])

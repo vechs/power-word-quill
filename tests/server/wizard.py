@@ -321,7 +321,8 @@ def transfers(env, west, east):
     native = api(east, "/devices", gm, dict(label="Native"))
     token = api(west, "/native/wizard", native["token"],
                 dict(username="admin", password=password))["token"]
-    assert api(west, x, token, select, "PUT")["strike_ranges"] is True
+    selected = api(west, x, token, select, "PUT")
+    assert selected["strike_ranges"] is True and selected["wizard_rule_profiles"] is True
     draft = dict(system="pf2e", kind="item", name="Ferry token", level=1,
                  rarity="common", bulk="L", price_gp=5, description="A small coin.")
     for bad in [dict(status="published"), dict(collection="/Coast"), dict(collection="A//B"),
@@ -411,7 +412,18 @@ def transfers(env, west, east):
     edit = dict(base=existing["revision"], id=rid, draft=basic)
     api(east, x, gm, edit, status=409)
     assert api(west, x, gm) == existing
-    assert api(east, x, gm, dict(edit, strike_ranges=True))["revision"] == edit["base"] + 1
+    plain = api(east, x, gm, dict(edit, strike_ranges=True))
+    assert plain["revision"] == edit["base"] + 1
+    # The new capability is independent of range support and applies to
+    # top-level item rules even if an older client changes the draft kind.
+    aura = dict(key="Aura", slug="frightful-presence", radius=30, traits=["emotion", "fear", "mental"])
+    ward = dict(draft, name="Ward", rules=[aura])
+    profiled = api(west, x, gm, dict(base=plain["revision"], draft=ward))
+    ident = next(row["id"] for row in profiled["drafts"] if row["draft"] == ward)
+    edit = dict(id=ident, base=profiled["revision"], draft=basic, strike_ranges=True)
+    api(east, x, gm, edit, status=409)
+    assert api(west, x, gm) == profiled
+    assert api(east, x, gm, dict(edit, wizard_rule_profiles=True))["revision"] == edit["base"] + 1
     api(west, b + "/leave", gm, dict(action="delete", confirmation="DELETE"), status=204)
     assert not api(west, x + "/destinations", gm)
     api(east, x + "/copy", gm, copy, status=404)

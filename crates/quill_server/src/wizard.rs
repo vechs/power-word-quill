@@ -237,7 +237,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"game_notices":notices,"catalogue":catalogue::provider(wid,cid,&target),"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"game_notices":notices,"catalogue":catalogue::provider(wid,cid,&target),"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"wizard_rule_profiles":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -345,6 +345,8 @@ struct Edit {
     base: i64,
     #[serde(default)]
     strike_ranges: bool,
+    #[serde(default)]
+    wizard_rule_profiles: bool,
     draft: Value,
     #[serde(default, deserialize_with = "provided")]
     status: Option<String>,
@@ -360,13 +362,26 @@ fn provided<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(d).map(Some)
 }
 
-// Pre-range clients rebuild monsters from the fields they recognise. Check
+// Older clients rebuild drafts from the fields they recognise. Check
 // the saved version under the same lock as the edit, even if kind changes.
-fn require_legacy_safe_edit(stored: &Value) -> ApiResult<()> {
+fn require_legacy_safe_edit(
+    stored: &Value,
+    strike_ranges: bool,
+    rule_profiles: bool,
+) -> ApiResult<()> {
+    if stored["system"] != "pf2e" {
+        return Ok(());
+    }
+    if !rule_profiles && pf2e::uses_rule_profiles(stored) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "This draft has newer Rule Elements. Update PWQ or reload the browser before editing.",
+        ));
+    }
     let ranged = |attack: &Value| {
         attack.get("range_increment").is_some() || attack.get("range_max").is_some()
     };
-    if stored["system"] == "pf2e"
+    if !strike_ranges
         && stored["kind"] == "monster"
         && (ranged(stored)
             || stored["attacks"]
@@ -398,10 +413,10 @@ async fn save(
     let id = if let Some(id) = body.id {
         validate_draft(&body.draft)?;
         advance(&mut tx, wid, cid, body.base, Some(system)).await?;
-        if !body.strike_ranges && system == "pf2e" {
+        if (!body.strike_ranges || !body.wizard_rule_profiles) && system == "pf2e" {
             let stored: Value = sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE")
                 .bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
-            require_legacy_safe_edit(&stored)?;
+            require_legacy_safe_edit(&stored, body.strike_ranges, body.wizard_rule_profiles)?;
         }
         // Artwork belongs to one kind of object. Do not carry it through
         // a change of kind made by a client without artwork controls.

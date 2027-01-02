@@ -4,7 +4,7 @@ use super::tools::{list, number, object};
 use super::*;
 use wizard::pf2e::mechanics::{
     CATEGORIES, DAMAGE_TYPES, DOMAINS, MAX_COMPONENTS, MAX_RULES, MAX_STRIKE_FEET, PERIODS,
-    SELECTORS,
+    SELECTORS, rule_profile_examples,
 };
 
 pub(super) fn rules() -> Value {
@@ -12,7 +12,7 @@ pub(super) fn rules() -> Value {
     let value = |range: Value| json!({"oneOf":[range,{"const":"@actor.level"}]});
     let mut modifier = number(-20, 20);
     modifier["not"] = json!({"const":0});
-    let mut variants = [
+    let mut variants = vec![
         object(
             json!({"key":{"const":"FlatModifier"},"selector":{"enum":SELECTORS},
             "type":{"enum":["status","circumstance","item","untyped"]},"value":value(modifier)}),
@@ -30,6 +30,19 @@ pub(super) fn rules() -> Value {
     for variant in &mut variants {
         variant["properties"]["predicate"] = list(slug.clone(), 16);
     }
+    // Profiles cannot inherit a predicate. Keep nested values exact, including
+    // the resistance exception and the one permitted ActiveEffectLike path.
+    variants.extend(rule_profile_examples().map(|mut example| {
+        for (key, value) in example.as_object_mut().expect("profile object") {
+            *value = match key.as_str() {
+                "radius" => number(1, 240),
+                "selector" => json!({"enum":["fortitude","reflex","will"]}),
+                "value" if value.is_u64() => number(1, 50),
+                _ => json!({"const":value}),
+            };
+        }
+        object(example)
+    }));
     list(json!({"oneOf":variants}), MAX_RULES)
 }
 

@@ -53,6 +53,12 @@ def exercise(env, west, east):
     assert npc["properties"]["actions"]["items"]["properties"]["rules"]=={"$ref":"#/$defs/rules"}
     assert npc["$defs"]["rules"]==schemas["validate_draft"]["$defs"]["rules"]
     assert npc["$defs"]["rules"]["maxItems"]==32
+    assert npc["$defs"]["rules"] == schemas["validate_rule_elements"]["properties"]["rules"]
+    variants = npc["$defs"]["rules"]["items"]["oneOf"]
+    profiles = {v["properties"]["key"]["const"]: v for v in variants if "predicate" not in v["properties"]}
+    assert set(profiles) == {"Aura", "AdjustDegreeOfSuccess", "ActiveEffectLike", "Resistance"}
+    assert all(not p["additionalProperties"] and set(p["required"]) == set(p["properties"])
+               for p in profiles.values())
     assert "encounter_monsters" not in schemas
     assert call("encounter_monsters",scope="all",query="") is None
     assert call('session_context',session=uid(),offset=0) is None
@@ -106,6 +112,13 @@ def exercise(env, west, east):
     rules=[dict(key="Resistance",type="cold",value=5)]
     assert call('validate_rule_elements',rules=rules)=={"valid":True}
     assert call('validate_rule_elements',rules=[dict(rules[0],predicate=[])]) is None
+    # Reconstruct example inputs from the advertised schema, then submit them
+    # through both MCP paths, including a nested monster action.
+    choices = {"radius": 30, "selector": "will", "value": 5}
+    profile_rules = [{k: v.get("const", choices.get(k))
+                      for k, v in profile["properties"].items()} for profile in profiles.values()]
+    assert call("validate_rule_elements", rules=profile_rules) == {"valid": True}
+    assert call("validate_rule_elements", rules=[dict(profile_rules[0], predicate=["self:warded"])]) is None
     encounter=dict(party_level=5,party_size=4,creatures=[dict(name='Scout',level=5,count=2)])
     balance=call('balance_encounter',**encounter)
     assert balance['loot_suggestion']=='Loot · [[Healing Potion (Lesser)|Consumable]] and 96 gp (108 gp total)'
@@ -141,7 +154,7 @@ def exercise(env, west, east):
     assert call("validate_rule_elements",rules=[conditional])=={"valid":True}
     actions=[action,dict(action,name="Sidestep",cost="reaction",trigger="An ally moves.",
                          frequency=dict(max=1,per="turn"),rules=[conditional]),
-             dict(action,name="Signal",cost=0)] + [action]*14
+             dict(action,name="Signal",cost=0,rules=profile_rules)] + [action]*14
     assert call('suggest_monster',**monster,actions=actions)['revision']==4
     drafts={e['draft']['kind']:e['draft'] for e in api(west,path,gm)['drafts']}
     assert drafts['item']['item_type']=='treasure' and drafts['monster']['actions']==actions

@@ -346,7 +346,7 @@ A monster template may include GM-only `preserved` records with a `name`, `kind`
 
 ### Rule Elements
 
-Each supported feature or item can include 1–32 `rules`. Select a `key` from the table. Every rule can include a `predicate` array of 1–16 roll options. All must match. Roll options use 1–80 lowercase ASCII letters, digits, colons, underscores or hyphens, starting with a letter or digit.
+Each supported feature or item can include 1–32 `rules`. Select a `key` from the table. The general rules in this table can include a `predicate` array of 1–16 roll options. All must match. Roll options use 1–80 lowercase ASCII letters, digits, colons, underscores or hyphens, starting with a letter or digit.
 
 | Key | Required fields |
 | --- | --- |
@@ -354,6 +354,23 @@ Each supported feature or item can include 1–32 `rules`. Select a `key` from t
 | `Resistance`, `Weakness` | Damage `type` excluding `untyped`, and `value` of 1–50 or the string `@actor.level`. |
 | `RollOption` | `domain` of `all`, `attack-roll`, `damage` or `skill-check` and a literal `option`. |
 | `DamageDice` | `selector` of `damage` or `strike-damage`, `diceNumber` of 1–20, `dieSize` of `d4`, `d6`, `d8`, `d10` or `d12` and `damageType`. |
+
+The following exact native forms also work in the editor, MCP and Foundry export. No additional fields or predicates are allowed on these presets.
+
+```json
+[
+  {"key":"Aura","slug":"frightful-presence","radius":60,"traits":["emotion","fear","mental"]},
+  {"key":"AdjustDegreeOfSuccess","selector":"will","adjustment":{"all":"one-degree-better"}},
+  {"key":"ActiveEffectLike","mode":"override","path":"system.attributes.hp.negativeHealing","value":true},
+  {"key":"Resistance","type":"physical","value":10,"exceptions":[{"definition":["item:magical","damage:type:bludgeoning"],"label":"PF2E.IWR.Custom.MagicalBludgeoning"}]}
+]
+```
+
+Only the integer radius (1–240 feet), save selector (`fortitude`, `reflex` or `will`) and integer resistance value (1–50) vary in their respective rules. See [Choose Rule Elements](../foundry/index.md#choose-rule-elements).
+
+When the wizard advertises `wizard_rule_profiles: true`, clients that understand these forms echo that field on edits to existing drafts and reusable monsters. The server rejects edits to profile-bearing entries from older clients with HTTP 409. The browser checks the relay’s `wizard_rule_profiles` feature before submitting such an export. Update both relay and connector, then reconnect the GM if it is missing.
+
+Regenerate the operator index with the updated cache script. Scheduled refreshes detect older mechanics even at an unchanged source revision. Recheck any per-record grants whose projected content hash changed before republishing.
 
 For a PF2e monster without linked citations, send `{"base":2,"id":"<entry UUID>","index":0}` to `POST /rules/check` to read model availability and your latest result for that zero-based action. The read does not queue work. Only after user confirmation, send the same object under `selection` alongside `location` (`workspace` or `managed`) to `POST /rules`. An optional managed `model` must match an advertised alias. Both endpoints require GM, edit and copy access. A queued, running or completed request for that action, revision and user is reused. Check `run.status` until completion and review `run.rules` locally. The worker lease expires independently of the 15-minute request deadline. The candidate cannot update a creation. See [reviewing suggestions](collaboration.md#ask-for-a-rule-element-suggestion).
 

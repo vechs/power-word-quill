@@ -3,7 +3,7 @@
 use super::*;
 #[path = "../../../quill_design/src/pf2e.rs"]
 mod combat;
-pub(super) use combat::damage;
+pub(super) use combat::{damage, uses_rule_profiles};
 pub(crate) mod mechanics;
 mod monster;
 mod preservation;

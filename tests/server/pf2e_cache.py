@@ -55,6 +55,50 @@ class PackTests(unittest.TestCase):
         row = cache["component"](dict(type="effect", name="Salt spray", system=dict(rules=rules)))[1]
         self.assertNotIn("rules", row)
 
+    def test_native_passives_preserve_their_rule_sets_atomically(self):
+        aura = dict(key="Aura", radius=60, slug="frightful-presence", traits=["emotion", "fear", "mental"])
+        saves = [dict(key="AdjustDegreeOfSuccess", selector=save, adjustment={"all": "one-degree-better"})
+                 for save in ("will", "reflex")]
+        healing = dict(key="ActiveEffectLike", mode="override", path="system.attributes.hp.negativeHealing", value=True)
+        exception = dict(definition=["item:magical", "damage:type:bludgeoning"],
+                         label="PF2E.IWR.Custom.MagicalBludgeoning")
+        resistance = dict(key="Resistance", type="physical", value=10, exceptions=[exception])
+        bonus = dict(key="FlatModifier", selector="saving-throw", type="status", predicate=["vitality"], value=1)
+        groups = [[aura], saves, [healing, resistance], [bonus]]
+        npc = self.monster()
+        for i, rules in enumerate(groups):
+            item = dict(type="action", name=f"Guard {i}", system=dict(actionType=dict(value="passive"), rules=rules))
+            npc["items"].append(item)
+            self.assertEqual(cache["component"](item)[1]["rules"], rules)
+        row = cache["project"](npc)
+        self.assertNotIn("omitted", row)
+        self.assertEqual([part["rules"] for part in row["draft"]["passives"]], groups)
+        bounds = [dict(aura, radius=1), dict(aura, radius=240), dict(saves[0], selector="fortitude"),
+                  dict(resistance, value=1), dict(resistance, value=50)]
+        self.assertEqual(cache["simple_rules"](dict(rules=bounds)), bounds)
+
+        invalid = [
+            dict(aura, radius=True), dict(aura, radius=0), dict(aura, radius=241),
+            dict(aura, traits=["emotion", "mental", "fear"]), dict(aura, slug="other"),
+            dict(saves[0], selector=["will"]), dict(saves[0], selector="ac"),
+            dict(saves[0], adjustment={"all": "one-degree-better", "failure": "one-degree-worse"}),
+            dict(healing, mode="add"), dict(healing, path="system.other"), dict(healing, value=1),
+            dict(resistance, type=["physical"]), dict(resistance, value=0), dict(resistance, value=51),
+            dict(resistance, value=True), dict(resistance, exceptions=[]),
+            dict(resistance, exceptions=[dict(exception, definition=["item:magical"])]),
+            dict(resistance, exceptions=[dict(exception, label="other")]),
+            {k: v for k, v in resistance.items() if k != "exceptions"},
+        ]
+        for rule in (aura, saves[0], healing, resistance):
+            invalid.extend([dict(rule, predicate=[]), dict(rule, predicate=["self:mobile"]), dict(rule, extra=True)])
+        for rule in invalid:
+            with self.subTest(rule=rule):
+                self.assertEqual(cache["simple_rules"](dict(rules=[bonus, rule])), [])
+        npc["items"][3]["system"]["rules"] = [healing, dict(resistance, exceptions=[])]
+        row = cache["project"](npc)
+        self.assertEqual(row["omitted"], ["Guard 2"])
+        self.assertNotIn("rules", row["draft"]["passives"][2])
+
     def test_only_whitespace_around_damage_operators_is_normalized(self):
         damage = cache["damage_roll"]
         self.assertEqual(damage(dict(damage=" 1d6 + 3 ", damageType="cold"))["damage"], "1d6+3")
@@ -146,20 +190,26 @@ class PackTests(unittest.TestCase):
         self.assertIs(row["remaster"], False)
         self.assertNotIn("remaster", cache["project"](self.monster()))
 
-    def test_old_format_five_index_refreshes_once_without_upstream_changes(self):
+    def test_old_format_or_mechanics_refresh_once_without_upstream_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             output = root / "cache.json"
             rev = "a" * 40
-            index = dict(system="pf2e", revision=rev, format=5, projection="monster-range-v2", entries=[cache["project"](self.monster())])
-            cache["publish"](index, output)
+            index = dict(system="pf2e", revision=rev, format=6, projection=cache["PROJECTION"],
+                         review=cache["digest"]([]), entries=[cache["project"](self.monster())])
             args = SimpleNamespace(output=output, ref="v14-dev", container_readable=False, review=None, inventory=False)
-            git_results = [rev, "", rev, "", rev]
-            with patch("subprocess.check_output", side_effect=git_results), patch.dict(
-                    cache["refresh"].__globals__, build=lambda path, revision, policy, inventory: dict(index,format=6,review=cache["digest"](policy),projection=cache["PROJECTION"])):
-                cache["refresh"](args)
-                self.assertEqual(json.loads(output.read_bytes())["projection"], cache["PROJECTION"])
-                cache["refresh"](args)  # Only ls-remote on subsequent unchanged revisions.
+            scenarios = [dict(index, format=5, projection="monster-range-v2"), index, dict(index, mechanics_revision=1)]
+            for previous in scenarios:
+                mock_git = patch("subprocess.check_output", side_effect=[rev, "", rev, "", rev])
+                mock_build = patch.dict(cache["refresh"].__globals__, build=lambda *args: index.copy())
+                with self.subTest(previous=previous), mock_git as git, mock_build:
+                    cache["publish"](previous, output)
+                    cache["refresh"](args)
+                    expected = dict(index, mechanics_revision=cache["MECHANICS_REVISION"])
+                    self.assertEqual(json.loads(output.read_bytes()), expected)
+                    calls = git.call_count
+                    cache["refresh"](args)
+                    self.assertEqual(git.call_count, calls + 1)  # Only ls-remote on the next check.
 
     def test_public_monster_text_is_inert_and_excludes_hidden_subtrees(self):
         npc = self.monster()
