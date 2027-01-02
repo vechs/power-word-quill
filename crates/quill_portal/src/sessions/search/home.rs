@@ -39,11 +39,17 @@ impl App {
         if !self.home_current() || !self.modal.is_empty() {
             return;
         }
-        if let Some(view @ ("all" | "mentions" | "discussion" | "review")) =
+        if let Some(view @ ("all" | "mentions" | "discussion" | "review" | "drafts")) =
             action.strip_prefix("home:inbox:")
         {
             self.set("home-inbox", view);
             self.set("home-limit", 8);
+            return;
+        }
+        if let Some(id) = action.strip_prefix("home:draft:") {
+            if self.writing_drafts().iter().any(|m| m["id"] == id) {
+                self.notebook_action(&format!("n:edit:{id}"), "");
+            }
             return;
         }
         if let Some(id) = action.strip_prefix("home:material:") {
@@ -252,7 +258,18 @@ impl App {
             counts[2] += self.incoming_edits(item);
         }
         let [mentions, discussions, edits] = counts;
+        let writing = self.writing_drafts();
+        let editor = self.editor();
+        let sessions = self.search_scope().filter(|v| {
+            editor
+                && v["live"] != true
+                && v["access"]["copy"] != false
+                && v["access"]["edit"] != false
+                && self.pending_offline(s(v, "id"))
+        });
+        let drafts = (writing.len() + sessions.clone().count()) as u64;
         let choices = [
+            ("drafts", "Browser drafts", drafts),
             ("mentions", "Mentions", mentions),
             ("discussion", "Discussion", discussions),
             ("review", "Proposals", edits),
@@ -266,16 +283,8 @@ impl App {
             links.push(command("Review invitation", "a:review"));
         }
         let limit = self.home_limit();
-        if self.editor() && active == "all" {
-            for session in self
-                .search_scope()
-                .filter(|v| {
-                    v["access"]["copy"] != false
-                        && v["access"]["edit"] != false
-                        && self.pending_offline(s(v, "id"))
-                })
-                .take(limit + 1)
-            {
+        if matches!(active, "all" | "drafts") {
+            for session in sessions.take(limit + 1) {
                 let action = if paused {
                     "x:status".to_owned()
                 } else {
@@ -287,9 +296,32 @@ impl App {
                         .glyph(quill_design::Glyph::CloudOffline.path()),
                 );
             }
+            for draft in writing {
+                if links.len() > limit {
+                    break;
+                }
+                let kind = if draft["kind"] == "knowledge" {
+                    "Knowledge"
+                } else {
+                    "Notebook"
+                };
+                links.push(
+                    button(
+                        format!(
+                            "{} · {} · {}",
+                            s(draft, "title"),
+                            self.message(kind),
+                            self.message("Browser draft")
+                        ),
+                        format!("home:draft:{}", s(draft, "id")),
+                    )
+                    .class("home-link")
+                    .glyph(quill_design::Glyph::CloudOffline.path()),
+                );
+            }
         }
         for item in items {
-            if links.len() > limit {
+            if active == "drafts" || links.len() > limit {
                 break;
             }
             let id = s(item, "id");
@@ -338,7 +370,7 @@ impl App {
             return None;
         }
         let mut card = vec![caption("h2", "Inbox")];
-        if discussions + edits > 0 {
+        if discussions + edits > 0 || drafts > 0 {
             let mut filters = vec![command("All", "home:inbox:all").checked(active == "all")];
             for (key, label, n) in choices {
                 if n > 0 {
@@ -349,6 +381,9 @@ impl App {
                 }
             }
             card.push(row(filters));
+        }
+        if active == "drafts" {
+            card.push(caption("small", "These drafts are on this browser only. Review changes before publishing. Signing out clears browser drafts."));
         }
         if links.len() > limit {
             links.truncate(limit);

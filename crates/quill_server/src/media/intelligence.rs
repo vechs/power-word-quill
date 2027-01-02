@@ -8,6 +8,7 @@ use sqlx::Row;
 mod action_rules;
 pub(super) mod dispatch;
 mod funding;
+mod reconcile;
 type Key = (Uuid, Uuid, Uuid);
 const MAX_BATCH: usize = 16384;
 const MAX_STEPS: usize = 512;
@@ -149,6 +150,15 @@ async fn history(tx: &mut Tx, (w, c, t): Key, u: Uuid, id: Option<Uuid>) -> ApiR
      'tags',tags,'status',status,'completed',completed,'total',total,'bytes',bytes,'drafts',
      CASE WHEN status='completed' THEN drafts ELSE '[]'::jsonb END,
      'source_sessions',CASE WHEN status='completed' THEN source_sessions ELSE '{}'::jsonb END,
+     'prior_excerpts',CASE WHEN status='completed' AND source_sessions<>'{}'::jsonb THEN
+        coalesce((SELECT jsonb_object_agg(t.entry->>'id',left(t.entry->>'text',512))
+        FROM (SELECT DISTINCT line, (r.source_sessions->>line)::uuid AS sid
+              FROM jsonb_array_elements(r.drafts) d,
+                   jsonb_array_elements_text(d->'sources') AS ids(line)
+              WHERE r.source_sessions ? line) AS cited
+        JOIN transcript_search t ON (t.workspace_id,t.campaign_id,t.session_id)=($1,$2,cited.sid)
+                                AND t.entry->>'id'=cited.line),'{}'::jsonb)
+        ELSE '{}'::jsonb END,
      'anchors',CASE WHEN status='stale' THEN '{}'::jsonb ELSE anchors END,'input_tokens',input_tokens,'output_tokens',output_tokens,'model',model)
      FROM intelligence_runs r WHERE (workspace_id,campaign_id,session_id,requester)=($1,$2,$3,$4)
      AND ($5::uuid IS NULL OR id=$5) AND (status='stale' OR pwq_run_current(r)) ORDER BY created DESC LIMIT 12")
@@ -373,7 +383,7 @@ async fn decide(
             .await?;
         check_capacity(&mut tx, user.id).await?;
     }
-    let row=sqlx::query("SELECT status,version,drafts,bytes,location,deadline>now() AS current FROM intelligence_runs r
+    let row=sqlx::query("SELECT status,version,drafts,anchors,source_sessions,bytes,location,deadline>now() AS current FROM intelligence_runs r
      WHERE (id,workspace_id,campaign_id,session_id,requester)=($1,$2,$3,$4,$5) AND pwq_run_current(r) FOR UPDATE")
      .bind(id).bind(w).bind(c).bind(t).bind(user.id).fetch_one(&mut *tx).await?;
     let status: &str = row.try_get("status")?;
@@ -413,7 +423,7 @@ async fn decide(
             let draft = drafts
                 .get_mut(action.index.ok_or(INVALID)?)
                 .ok_or(INVALID)?;
-            if draft["decision"] != "pending" {
+            if draft["decision"] != "pending" && draft["decision"] != "reconcile" {
                 return Err(changed());
             }
             if action.action == "reject" {
@@ -441,11 +451,17 @@ async fn decide(
                         draft["actor"].as_str().unwrap_or_default()
                     );
                 }
-                let material = Uuid::new_v4();
+
                 let body = json!({"base":0,"kind":"knowledge","category":if matches!(kind,"Correction"|"Highlight"){"Session"}else{kind},
               "visibility":"private","title":draft["title"],"text":text,"status":if draft["status"]=="contradictory"{json!("contradiction")}else{draft["status"].clone()},
               "session":t,"source_version":row.try_get::<i64,_>("version")?,"line":draft["sources"][0],"citation_lines":draft["sources"]});
-                crate::materials::save_review(&mut tx, &user, (w, c, material), body).await?;
+                let material = if draft["decision"] == "reconcile" {
+                    reconcile::save(&mut tx, &user, key, &row, body).await?
+                } else {
+                    let id = Uuid::new_v4();
+                    crate::materials::save_review(&mut tx, &user, (w, c, id), body).await?;
+                    id
+                };
                 draft["decision"] = json!("approved");
                 draft["material_id"] = json!(material);
             }

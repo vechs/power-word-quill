@@ -17,7 +17,7 @@ Each review sends the worker and its configured model only the selected, current
 
 **Include matching dialogue from other sessions** is optional. PWQ searches all eligible completed sessions in the campaign. It ranks matches on character names, speakers and dialogue using English word stems from up to 64 question terms. Mention earlier names in your question to find aliases. Classification and access filters apply before ranking. Passages matching all meaningful search terms rank ahead of partial matches. Merged lines already in this session do not reappear or incur a second charge. A current classification exclusion also excludes older copies of the same line. The worker receives at most 96 additional lines across 24 sessions, with at most 24 lines per session. The current session still contributes all selected dialogue. The search can miss synonyms, unrecorded aliases and low-ranked matches. In the browser use **Open source** on a citation to check the original line when you still have access.
 
-A result using another session is read-only. Check the source sessions before relying on the answer. Changing an included session invalidates the review.
+Check the excerpts from other sessions before approving. PWQ checks access and versions again when you save. Changes to any included session invalidate the review. Approval saves a private answer linked to the first cited session and a private evidence card for each additional cited session. Each card preserves that session’s ordered citations even after you delete the review. Rejection saves nothing. Older read-only results need a fresh review.
 
 ## Check and save a proposal
 
@@ -83,3 +83,9 @@ In **Sessions → Campaign intelligence**, a workspace owner with an active allo
 Usage counts source bytes in UTC calendar months. The service checks the payer’s remaining credit and the individual limit in the same transaction. Workspace limits count that member’s sponsored work across the workspace. The payer’s overall limit applies across workspaces. A player can use sponsored processing only with the necessary transcript, copying and edit permissions. They cannot submit arbitrary worker jobs.
 
 For a self-hosted server offering a choice of managed models, set `PWQ_MANAGED_MODELS` on every API replica to a comma-separated list of public aliases. Set `PWQ_LLM_MODEL_LABEL` on each corresponding regional worker. An explicit choice waits for a matching worker. Leave the list unset for automatic dispatch. A managed entitlement provider supplies its own model catalogue and ignores this alias list. Avoid advertising absent workers.
+
+## Check the evidence contract offline
+
+Run `cargo test --locked -p quill_intelligence --test quality_v1 -- --nocapture` from the checkout. This synthetic replay checks the complete evidence payload and fails if local identifiers, private metadata or original spellings escape into it. Four reference answers exercise names, missing speakers, conflicting testimony and actor suggestions. Four invalid replies exercise citation bounds, existing actors, fabricated quotations and claims of certainty.
+
+The report counts reference answers retained with the expected wording, classification, uncertainty and ordered citations. The grounded answer rate divides that count by the positive cases. Precision divides it by all accepted proposals. The token estimate assumes four bytes per token. Replay time measures local planning and parsing. No provider is called or billed. A passing replay cannot establish the factual accuracy or latency of a live model. A fabricated interpretation can still cite a real line. Review the evidence before saving.

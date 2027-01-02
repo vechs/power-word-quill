@@ -60,6 +60,7 @@ final class RecordingPlayer {
     // Only accessed from decoder's Looper.
     private MediaPlayer player;
     private boolean ready;
+    private boolean buffering;
     private int preparedIndex = -1;
     private int clock;
     private int resumeAt;
@@ -206,6 +207,13 @@ final class RecordingPlayer {
             preparedIndex = index;
             player = new MediaPlayer();
             player.setAudioAttributes(SPEECH);
+            player.setOnInfoListener((p, what, extra) -> {
+                if (closed || p != player || index != selected) return false;
+                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) buffering = true;
+                else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) buffering = false;
+                else return false;
+                return true;
+            });
             player.setOnPreparedListener(p -> {
                 if (p != player || closed || index != selected) return;
                 if (!session.valid()) { activity.runOnUiThread(this::close); return; }
@@ -284,12 +292,13 @@ final class RecordingPlayer {
             int duration = player.getDuration();
             int pos = player.getCurrentPosition();
             boolean playing = player.isPlaying();
+            boolean waiting = playing && buffering;
             activity.runOnUiThread(() -> {
                 if (closed || index != selected) return;
                 toggle.setEnabled(true);
                 toggle.setText(tr(playing ? "Pause" : "Play"));
                 if (!dragging) {
-                    time.setText(position(pos, duration));
+                    time.setText(waiting ? tr("Buffering…") : position(pos, duration));
                     seek.setEnabled(duration > 0);
                     seek.setMax(Math.max(0, duration));
                     seek.setProgress(pos);
@@ -310,6 +319,7 @@ final class RecordingPlayer {
 
     private void release() {
         ready = false;
+        buffering = false;
         preparedIndex = -1;
         if (player != null) {
             player.release();

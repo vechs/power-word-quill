@@ -316,7 +316,15 @@ impl App {
                 "strong",
                 format!("Offline changes · {}", self.offline.current.edits.len()),
             ),
-            command("Review changes", "s:draft").disabled(self.campaign_paused()),
+            if self.campaign_paused() {
+                command("Campaign connection", "x:status")
+            } else {
+                command("Review changes", "s:draft")
+            },
+            caption(
+                "small",
+                "Review online before signing out. Signing out clears browser drafts.",
+            ),
         ]))
     }
 
@@ -547,7 +555,10 @@ mod tests {
         app.offline_result(
             &json!({"ticket":app.offline_index.ticket,"ok":true,"data":["c/s"]}).to_string(),
         );
-        assert!(app.campaign_inbox(false).is_some());
+        app.action("home:inbox:drafts", "");
+        let inbox = format!("{:?}", app.campaign_inbox(false));
+        assert!(inbox.contains("Browser drafts · 1"));
+        assert!(inbox.contains("Signing out clears"));
         app.catalog["sessions"][0]["access"]["copy"] = json!(false);
         assert!(app.campaign_inbox(false).is_none());
         app.end_session(false);

@@ -213,7 +213,7 @@ async fn complete(
     let mut drafts = json!(claims);
     if done {
         for item in drafts.as_array_mut().ok_or(INVALID)? {
-            item["decision"] = json!(if previous { "read_only" } else { "pending" });
+            item["decision"] = json!(if previous { "reconcile" } else { "pending" });
         }
         sqlx::query("UPDATE intelligence_usage SET settled=true WHERE run=$1")
             .bind(id)

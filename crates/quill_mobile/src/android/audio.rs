@@ -40,6 +40,7 @@ pub(crate) fn open_recordings(account: &str, session: &str) {
         "Audio unavailable. Check access and reopen.",
         "No audio has been shared for this session.",
         "Loading audio…",
+        quill_design::transcript::BUFFERING_LABEL,
         "Play",
         "Pause",
         "Audio is in use. Try again.",

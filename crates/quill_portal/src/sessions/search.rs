@@ -12,7 +12,7 @@ pub(super) struct Search {
     signature: Vec<Value>,
 }
 impl App {
-    pub(super) fn search_scope(&self) -> impl Iterator<Item = &Value> {
+    pub(super) fn search_scope(&self) -> impl Iterator<Item = &Value> + Clone {
         arr(&self.catalog, "sessions").iter().filter(|v| {
             v["campaign_id"] == self.selected["campaign_id"]
                 && v["notebook"] != true

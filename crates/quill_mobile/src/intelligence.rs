@@ -364,7 +364,7 @@ impl Reader {
                     .child(label(draft.details(tr)))
                     .child(label(draft.title.clone()).text_color(rgb(colours().accent)))
                     .child(div().child(draft.text.clone()));
-                if draft.decision == "pending" {
+                if draft.reviewable() {
                     body = body.child(
                         row()
                             .child(action(
@@ -388,6 +388,13 @@ impl Reader {
                 }
                 let mut sources = row();
                 for (n, source) in draft.sources.iter().enumerate() {
+                    if let Some(excerpt) = run.prior_excerpts.get(source) {
+                        body = body.child(
+                            label(format!("{} · {excerpt}", tr("Other session")))
+                                .whitespace_normal(),
+                        );
+                        continue;
+                    }
                     let source = source.to_string();
                     if let Some(entry) = self.state.lines.iter().find(|entry| entry.id == source) {
                         sources = sources.child(action(
@@ -404,7 +411,7 @@ impl Reader {
                             },
                         ));
                     } else {
-                        sources = sources.child(label(source))
+                        sources = sources.child(label(tr("Unavailable")))
                     }
                 }
                 body = body.child(label(tr("Source transcript"))).child(sources);
@@ -413,7 +420,7 @@ impl Reader {
                 {
                     body = body.child(
                         row()
-                            .child(label(tr("Save as private Knowledge")).flex_1())
+                            .child(label(tr(draft.save_label())).whitespace_normal().flex_1())
                             .child(approve)
                             .children(decision(
                                 "reject-draft",

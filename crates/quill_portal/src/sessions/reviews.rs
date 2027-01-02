@@ -321,10 +321,14 @@ impl App {
                         "{} · {} · {}",
                         s(draft, "category"),
                         s(draft, "status"),
-                        s(draft, "decision")
+                        if draft["decision"] == "reconcile" {
+                            "pending"
+                        } else {
+                            s(draft, "decision")
+                        }
                     ),
                 )];
-                if draft["decision"] == "pending" {
+                if matches!(s(draft, "decision"), "pending" | "reconcile") {
                     for (name, kind) in [("title", "textinput"), ("text", "textarea")] {
                         let id = format!("{}-{index}-{name}", s(run, "id"));
                         card.push(field(
@@ -370,6 +374,12 @@ impl App {
                             format!("{} · {} · {}", s(line, "time"), who(line), s(line, "text")),
                         ));
                     } else {
+                        if let Some(excerpt) = source
+                            .as_str()
+                            .and_then(|id| run["prior_excerpts"][id].as_str())
+                        {
+                            card.push(text("small", excerpt));
+                        }
                         if let Some(session) = self.citation_session(run, source) {
                             card.push(
                                 button(
@@ -621,7 +631,7 @@ impl App {
                         return;
                     };
                     let draft = &run["drafts"][index];
-                    if draft["decision"] != "pending" {
+                    if !matches!(s(draft, "decision"), "pending" | "reconcile") {
                         return;
                     }
                     change["index"] = json!(index);
@@ -638,7 +648,11 @@ impl App {
                             }
                             change[key] = json!(value);
                         }
-                        "Save as unverified Knowledge for only me?"
+                        if draft["decision"] == "reconcile" {
+                            "Save private Knowledge with linked evidence for additional sessions?"
+                        } else {
+                            "Save as unverified Knowledge for only me?"
+                        }
                     } else {
                         "Reject this suggestion?"
                     }
@@ -691,6 +705,27 @@ mod tests {
         app.selected["access"]["copy"] = json!(false);
         assert!(!format!("{:?}", app.review_modal()).contains("9 B input"));
         app.review_action("review-send", "");
+        assert!(app.effects.is_empty());
+    }
+
+    #[test]
+    fn earlier_session_evidence_is_reviewable_without_staging_transcript_edits() {
+        let mut app = App {
+            workspace: json!({"role":"editor"}),
+            selected: json!({"id":"a/b","campaign_id":"a","revision":3,"access":{"copy":true,"edit":true}}),
+            tab: "Transcript".into(),
+            transcript: json!({"version":3,"lines":[]}),
+            ..App::default()
+        };
+        app.sessions.reviews = json!({"version":3,"runs":[{"id":"r","version":3,"status":"completed",
+            "prior_excerpts":{"prior-line":"The ship sailed"},"drafts":[
+            {"title":"Account","category":"Session","decision":"reconcile","sources":["prior-line"],"text":"Departure"}]}]});
+        app.open_session("s:reviews");
+        assert!(format!("{:?}", app.review_modal()).contains("The ship sailed"));
+        app.review_action("review-stage", "0.0");
+        assert_eq!(app.modal, "s:reviews");
+        app.review_action("review-approve", "0.0");
+        assert!(app.get("summary").contains("linked evidence"));
         assert!(app.effects.is_empty());
     }
 

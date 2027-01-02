@@ -1,5 +1,8 @@
 //! Shared speech grouping, classification and annotation presentation.
 //! All offsets passed to the painter are UTF-8 byte offsets.
+/// Text to show instead of advancing the clock during a playback stall.
+pub const BUFFERING_LABEL: &str = "Buffering…";
+
 /// Transport feedback before the recording clock is usable. The host
 /// retains the upload identity and grants, and passes presentation facts only.
 pub const fn playback_status(
@@ -16,7 +19,7 @@ pub const fn playback_status(
     } else if !active {
         Some("Ready")
     } else if buffering {
-        Some("Buffering…")
+        Some(BUFFERING_LABEL)
     } else if !timed {
         Some("Loading…")
     } else {
@@ -26,6 +29,8 @@ pub const fn playback_status(
 
 use std::ops::Range;
 
+mod export;
+pub use export::ExportInventory;
 mod swatches;
 pub use swatches::*;
 

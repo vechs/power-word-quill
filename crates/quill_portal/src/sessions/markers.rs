@@ -1,8 +1,56 @@
 //! Revision-bound annotations and explicit, permission-revalidated downloads.
 use super::*;
+use quill_design::transcript::ExportInventory;
+
+fn inventory(lines: &[Value]) -> ExportInventory {
+    ExportInventory::count(
+        lines
+            .iter()
+            .map(|l| (s(l, "text"), l["recording_offset_ms"].as_u64())),
+    )
+}
+
 impl App {
+    fn export_current(&self) -> bool {
+        !self.demo && self.can_copy_session() && !self.campaign_paused() && self.session_current()
+    }
+
+    fn export_available(&self) -> bool {
+        self.export_current()
+            && self
+                .sessions
+                .export
+                .preview(self.get("format"))
+                .is_some_and(|(n, _)| n > 0)
+    }
+
+    fn export_summary(&self) -> Node {
+        let (included, omitted) = self
+            .sessions
+            .export
+            .preview(self.get("format"))
+            .unwrap_or_default();
+        row(vec![
+            text(
+                "strong",
+                format!("{} · {included}", self.message("Included")),
+            ),
+            text(
+                "small",
+                format!("{} · {omitted}", self.message("Not included")),
+            ),
+        ])
+    }
+
     pub(super) fn annotation_modal(&self) -> Node {
         match self.modal.as_str() {
+            "s:export" if !self.export_current() => sheet(
+                "Export transcript",
+                vec![caption(
+                    "p",
+                    "Export unavailable. Refresh the session to check access.",
+                )],
+            ),
             "s:export" => sheet(
                 "Export transcript",
                 vec![
@@ -23,6 +71,7 @@ impl App {
                             .to_vec(),
                         ),
                     ),
+                    self.export_summary(),
                     caption(
                         "p",
                         match self.get("format") {
@@ -44,9 +93,11 @@ impl App {
                     ),
                     caption(
                         "small",
-                        "For audio clips or chapter exports, open the original session in PWQ Desktop and choose Export.",
+                        "Audio is excluded. Export a PCM WAV selection in the player or open the original session in PWQ Desktop for chapter exports.",
                     ),
-                    command("Download", "s:download").class("primary"),
+                    command("Download", "s:download")
+                        .class("primary")
+                        .disabled(!self.export_available()),
                 ],
             ),
             "s:delete-marker" => sheet("Remove marker?", vec![command("Remove", "s:mark-delete")]),
@@ -138,17 +189,15 @@ impl App {
         if self.demo {
             return;
         }
-        if cmd == "export" && self.can_copy_session() {
+        if cmd == "export" && self.can_copy_session() && !self.campaign_paused() {
+            self.sessions.export = inventory(arr(&self.transcript, "lines"));
             self.open_session("s:export");
             self.set("format", "txt");
             return;
         }
-        if cmd == "download"
-            && self.modal == "s:export"
-            && self.can_copy_session()
-            && self.session_current()
-        {
-            self.session_get("s:file", "");
+        if cmd == "download" && self.modal == "s:export" && self.export_available() {
+            self.sessions.operation = self.uid();
+            self.session_get(&self.export_tag(), "");
             return;
         }
         if self.sessions.markers["version"] != self.transcript["version"]
@@ -203,10 +252,14 @@ impl App {
             _ => {}
         }
     }
+    pub(super) fn export_tag(&self) -> String {
+        format!("s:file:{}:{}", self.sessions.operation, self.get("format"))
+    }
+
     pub(super) fn download_transcript(&mut self, data: &Value) {
-        if !self.can_copy_session()
-            || !self.session_current()
+        if !self.export_available()
             || self.modal != "s:export"
+            || inventory(arr(data, "lines")) != self.sessions.export
             || data["id"] != self.transcript["id"]
             || data["version"] != self.sessions.revision
         {
@@ -337,8 +390,12 @@ fn subtitles(lines: &[Value], web: bool) -> String {
     };
     let mut timed: Vec<_> = lines
         .iter()
-        .filter(|l| !s(l, "text").trim().is_empty())
-        .filter_map(|l| Some((l["recording_offset_ms"].as_u64()?, l)))
+        .filter_map(|l| {
+            Some((
+                ExportInventory::cue(s(l, "text"), l["recording_offset_ms"].as_u64())?,
+                l,
+            ))
+        })
         .collect();
     timed.sort_by_key(|(start, _)| *start);
     let header = if web && !timed.is_empty() {
@@ -367,6 +424,42 @@ fn subtitles(lines: &[Value], web: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn export_preview_and_download_use_the_same_grant_revision_and_cues() {
+        for compact in [true, false] {
+            let mut app = App {
+                compact,
+                selected: json!({"id":"c/s","access":{"copy":true}}),
+                transcript: json!({"id":"c/s","version":3,"lines":[{"text":"untimed"},{"text":"   ","recording_offset_ms":1}]}),
+                tab: "Transcript".into(),
+                ..Default::default()
+            };
+            app.sessions_action("s:export", "");
+            app.set("format", "vtt");
+            assert!(format!("{:?}", app.annotation_modal()).contains("Not included · 2"));
+            assert!(!app.export_available());
+            app.sessions_action("s:download", "");
+            assert!(app.effects.is_empty());
+            app.set("format", "txt");
+            assert!(app.export_available());
+            let snapshot = app.transcript.clone();
+            app.selected["access"]["copy"] = json!(false);
+            assert!(!format!("{:?}", app.annotation_modal()).contains("Not included"));
+            app.download_transcript(&snapshot);
+            assert!(app.effects.is_empty());
+            app.selected["access"]["copy"] = json!(true);
+            app.download_transcript(&json!({"id":"c/s","version":3,"lines":[]}));
+            assert!(app.effects.is_empty());
+            let tag = app.export_tag();
+            app.set("format", "md");
+            app.sessions_reply(&tag, snapshot.clone());
+            assert!(app.effects.is_empty());
+            app.set("format", "txt");
+            app.sessions_reply(&tag, snapshot);
+            assert_eq!(app.effects[0]["kind"], "s:download");
+        }
+    }
+
     #[test]
     fn export_escapes_csv_formulas_and_skips_untimed_subtitles() {
         let input = json!([{"text":" =SUM(4)"},{"text":"<hello>","recording_offset_ms":1}]);

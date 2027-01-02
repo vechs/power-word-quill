@@ -28,7 +28,7 @@ In the browser, the pencil opens campaign settings for administrators and a book
 
 In the signed-in browser, open **Home** for the current campaign. The **Inbox** appears when a workspace invitation, pending offline corrections, unread replies, mentions or proposed edits to your writing need attention. Open a thread to read it or review a proposal before accepting it. Opening Home leaves your read position unchanged.
 
-Use **Mentions** to jump to the oldest unread mention in a thread, even if dozens of replies precede it. **Discussion** counts all unread comments, including mentions, and starts at the oldest unread message. **Proposals** shows suggested changes to your own writing. Choose **All** to include invitations and pending offline corrections. Only filters with results are shown. Use **Refresh** to check for new activity.
+Use **Mentions** to jump to the oldest unread mention in a thread, even if dozens of replies precede it. **Discussion** counts all unread comments, including mentions, and starts at the oldest unread message. **Proposals** shows suggested changes to your own writing. Choose **Browser drafts** to recover offline corrections or your saved private Notebook and Knowledge drafts. The inbox lists titles only and checks your current access before opening the editor. Signing out clears browser drafts. Choose **All** to include invitations. Only filters with results are shown. Use **Refresh** to check for new activity.
 
 Choose **Search** to find session titles and words in visible Notebook and Knowledge entries, including tags and image descriptions. The same query searches dialogue on the server using transcript filters. Choose a result to open the document or jump to the line. **Clear** returns to recent activity. Search excludes device-only notes, secret blocks, discussion bodies and other campaigns. **Refresh** reloads the campaign and clears the search.
 
@@ -192,7 +192,9 @@ In the classic signed-in transcript, the pencil (**Edit**) changes just one row.
 
 **Undo cascade** restores each original label from the last batch while this browser retains the same session revision. Another edit, a change of access, a reload or signing out can invalidate this in-memory action.
 
-With permission to copy the session, choose **Export** for the complete transcript as plain text, Markdown, printable HTML, CSV, SRT or WebVTT. Open the self-contained HTML file to search with your browser or print to PDF. The file includes no audio, notes or highlights. Both subtitle formats use recording offsets and skip untimed lines. A cue with no duration lasts two seconds. Search filters do not limit the export. Check for private material before sharing a file.
+The hybrid browser shows your current editing, copying and audio restrictions in **Session tools**. While a playback request is pending, select **Cancel** to leave the current recording unchanged. A slow connection can show **Buffering…** in the browser or Android player. In the browser, exporting a marked passage requires copy and audio access and a PCM WAV recording. Select up to 16 MiB of audio per clip. A higher sample rate or more channels shortens the available clip duration.
+
+With permission to copy the session, choose **Export** for the complete transcript as plain text, Markdown, printable HTML, CSV, SRT or WebVTT. Open the self-contained HTML file to search with your browser or print to PDF. The file includes no audio, notes or highlights. The preview counts included and omitted entries for the chosen format. Both subtitle formats use recording offsets and skip untimed or empty lines. A session with no valid cues still supports document downloads. A cue with no duration lasts two seconds. Search filters do not limit the export. Check for private material before sharing a file.
 
 ## Draft Knowledge from selected dialogue
 

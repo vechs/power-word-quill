@@ -1432,6 +1432,26 @@ fn writing_index_lists_only_authorised_drafts_without_reading_bodies() {
     assert!(!purge.to_string().contains("Hidden body"));
     let ids = purge["keep"].clone();
     a.offline_result(&json!({"ticket":purge["ticket"],"ok":true,"data":ids}).to_string());
+    a.tab = "Home".into();
+    a.action("home:inbox:drafts", "");
+    let inbox = format!("{:?}", a.campaign_inbox(false));
+    assert!(inbox.contains("Browser drafts · 8"));
+    assert!(inbox.contains("home:draft:entry7"));
+    assert!(!inbox.contains("Hidden body"));
+    a.items[7]["author"] = json!("other");
+    a.action("home:draft:entry7", "");
+    assert!(a.modal.is_empty());
+    a.items[7]["author"] = json!("author");
+    a.action("home:draft:entry7", "");
+    assert_eq!(a.modal, "n:edit");
+    assert!(
+        a.effects
+            .iter()
+            .any(|e| e["op"] == "read" && e["scope"][4] == "entry7")
+    );
+    a.effects.clear();
+    a.close();
+    a.tab = "Notebook".into();
     a.action("x:status", "");
     let page = a.writing_overview();
     assert_eq!(page[0].children[1].text, "Post 0");

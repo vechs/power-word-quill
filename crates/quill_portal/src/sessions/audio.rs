@@ -178,21 +178,28 @@ impl App {
         } else {
             text("strong", name)
         };
-        let playback = self.message(if paused { "Play" } else { "Pause" });
+        let pending = self.sessions.listen.is_object();
+        let (playback, icon) = if pending {
+            (self.message("Cancel"), Glyph::Close)
+        } else if paused {
+            (self.message("Play"), Glyph::Play)
+        } else {
+            (self.message("Pause"), Glyph::Pause)
+        };
         let failed = transport
             .failed_upload
             .as_deref()
             .is_some_and(|id| self.selected_track().is_some_and(|t| t["upload_id"] == id));
         let status = quill_design::transcript::playback_status(
             failed,
-            self.sessions.listen.is_object(),
+            pending,
             active.is_some(),
             audio["buffering"] == true && !paused,
             duration > 0.,
         );
         let mut controls = vec![
             button(playback, "s:toggle")
-                .glyph(if paused { Glyph::Play } else { Glyph::Pause }.path())
+                .glyph(icon.path())
                 .hint(format!("{playback} {name}"))
                 .class("tool-icon audio-toggle"),
             current,
@@ -350,6 +357,16 @@ impl App {
                 );
             }
             sections.push(group("row audio-range", range));
+            if start.is_some() && end.is_some() {
+                let hint = if !self.can_copy_session() {
+                    "You can listen here. Exporting a selection requires copy access."
+                } else if self.wav_clip().is_none() {
+                    "Select a passage on a PCM WAV track to export audio."
+                } else {
+                    "Export selection · PCM WAV, up to 16 MiB of audio."
+                };
+                sections.push(caption("small", hint).class("audio-range"));
+            }
             if transport.trimming
                 && let (Some(a), Some(b)) = (start, end)
             {
@@ -593,6 +610,11 @@ impl App {
                     self.effect(json!({"kind":"s:rate","value":rate}));
                 }
             }
+            "toggle" if self.sessions.listen.is_object() => {
+                // A pending listen request is only a grant check. Dropping its
+                // tag prevents a later reply from starting or replacing audio.
+                self.sessions.listen = Value::Null;
+            }
             "toggle" if self.active_track().is_none() => {
                 if let Some(index) = self.preferred_track() {
                     self.start_play(index, 0);
@@ -711,9 +733,18 @@ impl App {
         if !self.can_hear_session() {
             return;
         }
+        if matches!(tag, "s:tracks" | "s:cue") {
+            self.sessions.tracks = data;
+            if self.sessions.listen.is_object()
+                && !rows(&self.sessions.tracks)
+                    .iter()
+                    .any(|track| track["upload_id"] == self.sessions.listen["upload"])
+            {
+                self.sessions.listen = Value::Null;
+            }
+        }
         match tag {
             "s:tracks" => {
-                self.sessions.tracks = data;
                 if self.sessions.audio.is_object() && self.active_track().is_none() {
                     self.sessions.transport.trimming = false;
                     self.sessions.transport.start = None;
@@ -723,7 +754,6 @@ impl App {
                 }
             }
             "s:cue" => {
-                self.sessions.tracks = data;
                 if let Some((source, at)) = self.sessions.play.take() {
                     let preferred = match source.as_str() {
                         "Discord" | "Speaker" | "speaker" => "speaker",
@@ -782,6 +812,7 @@ mod tests {
         app.sessions.transport.start = Some(1.);
         app.sessions.transport.end = Some(2.);
         assert!(contains(&app.player_view(), "s:clip"));
+        assert!(format!("{:?}", app.player_view()).contains("16 MiB"));
         app.sessions_action("s:clip", "");
         assert_eq!(
             app.effects.pop(),
@@ -793,8 +824,10 @@ mod tests {
         app.selected["access"] = json!({"copy":false});
         app.sessions_action("s:clip", "");
         assert!(!contains(&app.player_view(), "s:clip"));
+        assert!(format!("{:?}", app.player_view()).contains("requires copy access"));
         app.selected["access"] = json!({});
         app.sessions.tracks[0]["content_type"] = json!("audio/ogg");
+        assert!(format!("{:?}", app.player_view()).contains("PCM WAV track"));
         app.sessions_action("s:clip", "");
         assert!(app.effects.is_empty());
     }
@@ -1073,6 +1106,35 @@ mod tests {
         assert!(!contains(&app.sessions_view(), "s:audio"));
         app.sessions_action("s:mic-open", "");
         assert!(!app.sessions.room.watching);
+    }
+
+    #[test]
+    fn cancelling_or_replacing_a_pending_take_drops_late_grants() {
+        for compact in [false, true] {
+            let mut app = App {
+                compact,
+                selected: json!({"id":"coast/bell","access":{"audio":true}}),
+                tab: "Audio".into(),
+                ..App::default()
+            };
+            app.sessions.tracks = json!([{"track":"mixed","upload_id":"a"}]);
+            for cancel in [true, false] {
+                app.audio_action("toggle", "", "");
+                assert!(app.sessions.listen.is_object());
+                let tag = s(&app.sessions.listen, "tag").to_owned();
+                app.effects.clear();
+                assert!(format!("{:?}", app.player_view()).contains("Cancel"));
+                if cancel {
+                    app.audio_action("toggle", "", "");
+                } else {
+                    app.audio_reply("s:tracks", json!([{"track":"mixed","upload_id":"b"}]));
+                }
+                app.audio_reply(&tag, Value::Null);
+                assert!(app.effects.is_empty());
+                assert!(app.sessions.listen.is_null());
+                assert!(app.active_track().is_none());
+            }
+        }
     }
 
     #[test]

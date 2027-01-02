@@ -80,24 +80,33 @@ impl App {
             .collect()
     }
 
-    pub(crate) fn writing_overview(&self) -> Vec<Node> {
+    // Match local keys against the current campaign's authorised catalogue.
+    // Never fetch a stored body just to list a recovery target.
+    pub(crate) fn writing_drafts(&self) -> Vec<&Value> {
         let index = &self.notebook.writing_index;
-        if !matches!(self.tab.as_str(), "Notebook" | "Knowledge")
-            || index.scope != self.note_scope()
-            || index.ids.is_empty()
-        {
+        if index.ids.is_empty() || index.scope != self.note_scope() || self.role() == "viewer" {
             return Vec::new();
         }
         let shadowed: HashSet<_> = self.notebook.private.iter().map(|m| s(m, "id")).collect();
-        let available: Vec<_> = self
-            .items
+        self.items
             .iter()
             .filter(|m| {
                 self.eligible_writing(m)
                     && index.ids.contains(s(m, "id"))
-                    && (self.tab == "Knowledge") == (m["kind"] == "knowledge")
                     && !shadowed.contains(s(m, "id"))
             })
+            .collect()
+    }
+
+    pub(crate) fn writing_overview(&self) -> Vec<Node> {
+        if !matches!(self.tab.as_str(), "Notebook" | "Knowledge") {
+            return Vec::new();
+        }
+        let index = &self.notebook.writing_index;
+        let available: Vec<_> = self
+            .writing_drafts()
+            .into_iter()
+            .filter(|m| (self.tab == "Knowledge") == (m["kind"] == "knowledge"))
             .collect();
         if available.is_empty() {
             return Vec::new();

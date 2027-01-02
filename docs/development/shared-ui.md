@@ -456,3 +456,16 @@ With keyboard focus on a campaign or Knowledge destination, use Left and Right t
 Run `node tests/studio/layout-review.mjs --matrix` with the hybrid bundle and the matching server. The fixture uses synthetic dialogue and silent audio. It checks horizontal overflow, overlapping toolbar buttons, clipped controls and unnamed buttons across 320, 360, 390, 768, 1024, 1360 and 1920 pixel widths. Review the PNGs in `dist/review/layout` as well. The automated checks cannot catch a duplicated action or an uneven heading inset.
 
 Run `PWQ_PORTAL_DIR=dist/hybrid node tests/studio/prepare.mjs` to check creating a plan, reusing it, viewing statistics and drafting a recap. Run `node tests/studio/session-playback.mjs` for clip selection, `node tests/studio/track-resume.mjs` for interrupted uploads and `node tests/studio/compact-review.mjs --locales` for compact translated layouts. Keep permission changes and empty states in the fixtures.
+
+## Session workflow scorecard
+
+Use synthetic accounts and disposable sessions. Run `cargo test --locked -p quill_design -p quill_portal` for the portable checks and build the hybrid bundle before exercising the browser.
+
+| Workflow | Passing condition | Regression check |
+| --- | --- | --- |
+| Opening a recording | Cancel or replace a pending upload. A late grant must remain silent. | `cancelling_or_replacing_a_pending_take_drops_late_grants` and `node tests/studio/play-interruption.mjs` |
+| Listening | Verify transport, waveform and track choice at 390 and 1440 pixels. | `node tests/studio/session-playback.mjs` |
+| Android streaming | On the synthetic emulator, keep pause available during buffering. Switching tracks clears stale feedback. | `bash tests/android/accessibility.sh SERIAL` and a manual playback stall |
+| Export | Untimed dialogue stays in documents. A changed format or grant invalidates the pending result. | `export_preview_and_download_use_the_same_grant_revision_and_cues` and `node tests/studio/session-download.mjs` |
+| Draft recovery | List authorised titles without reading bodies. Never publish on reconnect. | `writing_index_lists_only_authorised_drafts_without_reading_bodies` and `corrections_commit_locally_then_compare_against_new_grants_and_version` |
+| Session permissions | Confirm viewer and editor restrictions at both widths and hide the tools after revocation. | `session_access_explains_effective_limits_until_revocation` |

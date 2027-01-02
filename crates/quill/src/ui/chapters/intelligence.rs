@@ -430,7 +430,7 @@ impl Desktop {
             .edit
             .as_ref()
             .filter(|(run, index, _, _)| *run == id && *index == i);
-        if draft.decision == "pending" && editing.is_none() {
+        if draft.reviewable() && editing.is_none() {
             nav = nav.child(
                 tool_button("edit-proposal", "edit.svg", tr("Edit suggestion")).on_click(
                     cx.listener(move |app, _, _, cx| {
@@ -481,6 +481,12 @@ impl Desktop {
         }
         let mut sources = div().flex().flex_wrap().gap_1();
         for (n, source) in draft.sources.iter().enumerate() {
+            if let Some(excerpt) = run.prior_excerpts.get(source) {
+                body = body.child(
+                    label(format!("{} · {excerpt}", tr("Other session"))).whitespace_normal(),
+                );
+                continue;
+            }
             if self
                 .transcript
                 .as_ref()
@@ -495,7 +501,7 @@ impl Desktop {
                 sources =
                     sources.child(self.source_button(format!("proposal-source-{n}"), *source, cx));
             } else {
-                sources = sources.child(label(source.to_string()).whitespace_normal())
+                sources = sources.child(label(tr("Unavailable")).whitespace_normal())
             }
         }
         body = body.child(label(tr("Source transcript"))).child(sources);
@@ -510,11 +516,7 @@ impl Desktop {
                     .flex()
                     .gap_1()
                     .items_center()
-                    .child(
-                        label(tr("Save as private Knowledge"))
-                            .whitespace_normal()
-                            .flex_1(),
-                    )
+                    .child(label(tr(draft.save_label())).whitespace_normal().flex_1())
                     .child(approve)
                     .children(decision(
                         "reject-review",

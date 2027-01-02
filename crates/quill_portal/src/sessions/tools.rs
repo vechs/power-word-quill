@@ -49,6 +49,39 @@ impl App {
                 .glyph(Glyph::Close.path())
                 .class("tool-icon tools-close"),
         ];
+        if !self.demo {
+            if self.campaign_paused() {
+                panel.push(caption(
+                    "small",
+                    "Sync paused. Resume to check session access.",
+                ));
+            } else {
+                let mut access = vec![self.message("Session access").to_owned()];
+                access.push(
+                    self.message(if self.can_edit_session() {
+                        "Edit transcript"
+                    } else {
+                        "Read only"
+                    })
+                    .to_owned(),
+                );
+                if !self.can_copy_session() {
+                    access.push(format!(
+                        "{} ({})",
+                        self.message("Export"),
+                        self.message("Unavailable")
+                    ));
+                }
+                if !self.can_hear_session() {
+                    access.push(format!(
+                        "{} ({})",
+                        self.message("Audio"),
+                        self.message("Unavailable")
+                    ));
+                }
+                panel.push(text("small", access.join(" · ")));
+            }
+        }
         let lines = arr(&self.transcript, "lines");
         match tools.tab {
             SessionTool::References => self.reference_tools(&mut panel),
@@ -397,6 +430,27 @@ mod tests {
         assert!(pane(&a).has("session-feed"));
         a.sessions_load();
         assert!(!a.sessions.tools.open);
+    }
+
+    #[test]
+    fn session_access_explains_effective_limits_until_revocation() {
+        for compact in [true, false] {
+            let mut a = app();
+            a.compact = compact;
+            a.selected = json!({"access":{"copy":false,"audio":false,"edit":true}});
+            a.sessions_action("s:tools:toggle", "");
+            let panel = format!("{:?}", pane(&a));
+            assert!(panel.contains("Read only"));
+            assert!(panel.contains("Export (Unavailable)"));
+            assert!(panel.contains("Audio (Unavailable)"));
+            a.workspace["role"] = json!("editor");
+            a.selected["access"]["copy"] = json!(true);
+            let panel = format!("{:?}", pane(&a));
+            assert!(panel.contains("Edit transcript"));
+            assert!(!panel.contains("Export (Unavailable)"));
+            a.selected["access"]["transcript"] = json!(false);
+            assert!(!format!("{:?}", pane(&a)).contains("Session access"));
+        }
     }
 
     #[test]

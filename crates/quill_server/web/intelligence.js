@@ -426,7 +426,8 @@ async function sessionReviews(data,path,current){
             const title=el('input'),body=el('textarea')
             title.value=draft.title;body.value=draft.text
             title.setAttribute('aria-label',tr('Title'));body.setAttribute('aria-label',tr('Text'));body.rows=4
-            const decision=d=>{title.readOnly=body.readOnly=d!=='pending'
+            const reviewable=d=>d==='pending'||d==='reconcile'
+            const decision=d=>{title.readOnly=body.readOnly=!reviewable(d)
                 label.textContent=tr(draft.category)+' · '+title.value+(d==='approved'?' ✓':d==='rejected'?' ×':'')}
             decision(draft.decision)
             card.append(label,el('small',[tr(draft.status),draft.tag?tr(({ic:'In Character',ooc:'Out of Character',rules:'Rules',table:'Table Talk',narration:'Narration',unclassified:'Unclassified'})[draft.tag]):'',draft.actor,draft.colour].filter(Boolean).join(' · ')),title,body)
@@ -434,13 +435,15 @@ async function sessionReviews(data,path,current){
             evidence.append(el('summary',tr('Source transcript')+' · '+draft.sources.length))
             for(const id of draft.sources){
                 const source=lines.get(id)
+                if(run.prior_excerpts?.[id]) {evidence.append(el('p',tr('Other session')+' · '+run.prior_excerpts[id]));continue}
                 evidence.append(el('p',source?[source.time,source.speaker,source.text].join(' · '):tr('Other session')))
             }
             card.append(evidence)
-            if(draft.decision==='pending'){
+            if(reviewable(draft.decision)){
+                const prompt=draft.decision==='reconcile'?tr('Save private Knowledge with linked evidence for additional sessions?'):tr('Save as unverified Knowledge for only me?')
                 const controls=block(card)
                 controls.append(actionIcon('accept',tr('Save material'),async()=>{
-                    if(!title.value.trim()||!body.value.trim()||!await ask(tr('Save as unverified Knowledge for only me?')))return
+                    if(!title.value.trim()||!body.value.trim()||!await ask(prompt))return
                     if(await action('approve',{index,title:title.value,text:body.value})){decision('approved');controls.remove()}
                 }),actionIcon('stop',tr('Reject'),async()=>{
                     if(await action('reject',{index})){decision('rejected');controls.remove()}

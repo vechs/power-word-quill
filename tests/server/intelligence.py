@@ -109,6 +109,44 @@ def test(env, base, replica):
     api(base,w+'/publish',admin,dict(other,revision='2',operation_id=uid(),base=1),'PUT')
     assert api(base,path,admin)['runs'][0]['status']=='stale'
     assert worker() is None
+    # A private answer spanning two sessions preserves both backlinks and
+    # cannot be approved twice, including from another server replica.
+    mini=dict(other,id=uid(),operation_id=uid(),lines=[
+        dict(lines[0],id=uid(),text='The old account.')])
+    api(base,w+'/publish',admin,mini,'PUT')
+    question=w+'/sessions/'+cid+'/'+mini['id']+'/intelligence'
+    pair=api(base,question,admin,dict(submit(),question='Historical',include_previous=True))
+    assert pair['anchors']=={mini['id']:1,other['id']:2}
+    task=worker()
+    assert task['id']==pair['id']
+    assert all(k not in task['prompt'] for k in ('HIDDEN',other['id'],mini['id'],other['lines'][0]['id']))
+    worker(task,json.dumps(dict(claims=[dict(title='The account',category='Session',
+        status='unverified',text='A lighthouse.',sources=[1,2])])))
+    pair_run=question+'/'+pair['id']
+    review=api(replica,question,admin)['runs'][0]
+    assert review['drafts'][0]['decision']=='reconcile'
+    assert review['source_sessions']=={other['lines'][0]['id']:other['id']}
+    assert review['prior_excerpts']=={other['lines'][0]['id']:'Historical lighthouse'}
+    save=dict(action='approve',index=0,title='Checked account')
+    api(replica,pair_run,admin,save)
+    api(base,pair_run,admin,save,status=409)
+    api(base,pair_run,admin,dict(action='delete'))
+    records=sql("""SELECT a.body::text,b.body::text FROM materials a
+        JOIN materials b ON b.id=(a.body->'related'->>0)::uuid AND b.author=a.author
+        WHERE a.visibility='private' AND b.visibility='private' AND a.body->>'title'='Checked account'""")
+    primary,linked=map(json.loads,records.split('|'))
+    for card,source,version in [(primary,mini,1),(linked,other,2)]:
+        assert card['session']==source['id'] and card['source_version']==version
+        assert [c['line'] for c in card['citations']]==[source['lines'][0]['id']]
+    # A source revised before approval invalidates the entire proposal.
+    stale=api(base,question,admin,dict(submit(),question='Historical',include_previous=True))
+    worker(worker(),json.dumps(dict(claims=[dict(title='Stale',category='Session',
+        status='unverified',text='Stale account.',sources=[1,2])])))
+    api(base,w+'/publish',admin,dict(other,revision='3',operation_id=uid(),base=2),'PUT')
+    closed=api(replica,question,admin)['runs'][0]
+    assert closed['status']=='stale' and not closed['drafts'] and not closed['prior_excerpts']
+    assert api(replica,question+'/'+stale['id'],admin,save,status=None) in (404,409)
+    assert sql("SELECT count(*) FROM materials WHERE body->>'title'='Checked account'")=='1'
     # Retrieving history must not leak restricted sessions, duplicate merged
     # lines, charge for private annotations, or let repeated names crowd out
     # a passage that matches every meaningful question term.

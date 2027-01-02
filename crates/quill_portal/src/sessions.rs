@@ -33,6 +33,7 @@ pub(crate) struct State {
     worker_offers: Value,
     waiting_offers: Value,
     reviews: Value,
+    export: quill_design::transcript::ExportInventory,
     markers: Value,
     details: Value,
     undo: Option<(String, Value, Vec<Value>)>,
@@ -903,7 +904,9 @@ impl App {
                 self.close();
                 self.session_get("s:markers", "/annotations?view=true");
             }
-            "s:file" => self.download_transcript(&data),
+            _ if tag.starts_with("s:file:") && tag == self.export_tag() => {
+                self.download_transcript(&data)
+            }
             v if v.starts_with("s:focus-") => self.focus_reply(tag, &data),
             _ => self.job_reply(tag, data),
         }

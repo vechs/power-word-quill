@@ -104,6 +104,9 @@ pub struct Run {
     pub question: String,
     /// Worker destination.
     pub location: Location,
+    /// Authorised historical dialogue snippets for cited lines only.
+    #[serde(default)]
+    pub prior_excerpts: std::collections::HashMap<Uuid, String>,
     /// Ordered proposals.
     pub drafts: Vec<Draft>,
 }
@@ -302,7 +305,7 @@ impl History {
                 json!({"action":"cancel"})
             }
             Decision::Approve(index) | Decision::Reject(index)
-                if run.status == "completed" && run.drafts.get(index)?.decision == "pending" =>
+                if run.status == "completed" && run.drafts.get(index)?.reviewable() =>
             {
                 let action = if matches!(decision, Decision::Approve(_)) {
                     "approve"
@@ -435,13 +438,27 @@ impl Draft {
         parts.join(" · ")
     }
 
+    /// Only the server can authorise a multi-session proposal.
+    pub fn reviewable(&self) -> bool {
+        matches!(self.decision.as_str(), "pending" | "reconcile")
+    }
+
+    /// Describe additional private cards before one approval creates them.
+    pub fn save_label(&self) -> &'static str {
+        if self.decision == "reconcile" {
+            "Save private Knowledge with linked evidence for additional sessions?"
+        } else {
+            "Save as private Knowledge"
+        }
+    }
+
     /// Decision label for a reviewed or read-only draft.
     pub fn label(&self) -> &'static str {
         match self.decision.as_str() {
             "approved" => "Approved",
             "rejected" => "Rejected",
             "read_only" => "Read only",
-            "pending" => "Pending",
+            "pending" | "reconcile" => "Pending",
             _ => "Unavailable",
         }
     }
@@ -550,7 +567,10 @@ mod tests {
         h.runs[0].drafts[0].decision = "read_only".into();
         assert!(!h.edit(id, 0, None, Some("Do not send")));
         assert!(h.decide(id, Decision::Approve(0)).is_none());
-        h.runs[0].drafts[0].decision = "pending".into();
+        h.runs[0].drafts[0].decision = "reconcile".into();
+        assert!(h.edit(id, 0, None, Some("Checked account")));
+        assert!(h.decide(id, Decision::Approve(0)).is_some());
+        assert!(h.decide(id, Decision::Reject(0)).is_some());
         h.version += 1;
         assert!(h.decide(id, Decision::Reject(0)).is_none());
     }
