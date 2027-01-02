@@ -237,7 +237,7 @@ mod tests {
     fn validate_reviewed_corpus() {
         use std::io::{BufRead, BufReader};
         let root = std::path::PathBuf::from(
-            std::env::var_os("PWQ_EDITOR_CORPUS").expect("corpus directory"),
+            std::env::var_os("QUILL_TEST_PF2E_CORPUS").expect("corpus directory"),
         );
         let input =
             BufReader::new(std::fs::File::open(root.join("reviewed.jsonl")).expect("input"));

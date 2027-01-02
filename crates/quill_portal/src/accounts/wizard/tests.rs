@@ -1648,8 +1648,9 @@ fn presets_can_be_authored_edited_and_removed_individually() {
 #[ignore = "requires the local v14 corpus from tests/server/pf2e_corpus.py"]
 fn template_corpus_roundtrip() {
     use std::io::{BufRead, BufReader, BufWriter, Write};
-    let root =
-        std::path::PathBuf::from(std::env::var_os("PWQ_EDITOR_CORPUS").expect("corpus directory"));
+    let root = std::path::PathBuf::from(
+        std::env::var_os("QUILL_TEST_PF2E_CORPUS").expect("corpus directory"),
+    );
     let input = BufReader::new(std::fs::File::open(root.join("corpus.jsonl")).expect("input"));
     let mut out = BufWriter::new(
         std::fs::File::create_new(root.join("reviewed.jsonl")).expect("fresh output"),

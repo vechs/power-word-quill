@@ -73,7 +73,7 @@ def full_roundtrip(root, scratch):
     """Compile with Cargo, then validate the exact edited payload received at each boundary."""
     with (scratch / "corpus.jsonl").open("x", encoding="utf-8") as out:
         survey(root, out)
-    env = dict(os.environ, PWQ_EDITOR_CORPUS=str(scratch))
+    env = dict(os.environ, QUILL_TEST_PF2E_CORPUS=str(scratch))
     for target, name in [(["-p", "quill_portal"], "template_corpus_roundtrip"),
                          (["--manifest-path", "crates/quill_server/Cargo.toml"], "validate_reviewed_corpus")]:
         if name == "validate_reviewed_corpus" and os.environ.get("PWQ_SERVER_TARGET_DIR"):
