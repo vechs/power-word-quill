@@ -65,7 +65,56 @@ ui:
 
 Use lowercase ASCII letters, digits and hyphens for IDs and keys, up to 48 characters. Versions have three numeric parts. Each registry accepts up to 32 installations. Limit a plugin to eight pages and each form to eight controls. The combined limit is 32 pages and 384 KiB of declarations. Selects accept up to 16 unique choices. Text values accept up to 256 characters without control characters. Use `book`, `spark`, `credit-card` or `receipt` for the icon.
 
-Use `information` with plain `text` for read-only content. Only the configured billing provider can declare `plan-comparison` or `subscription-manager`. Those refer to the host's existing plan controls. A plugin cannot set checkout destinations, inject JavaScript or supply an arbitrary window. Adding a new control type requires support in the server, shared Rust model and renderers. Older clients skip unsupported pages.
+Use `information` with plain `text` for read-only content. A plugin cannot set checkout destinations, inject JavaScript or supply an arbitrary window. Adding a new control type requires support in the server, shared Rust model and renderers. Older clients skip unsupported pages.
+
+### Declare a dashboard
+
+Use `component: dashboard` to choose sections. Each page has one location. A section can provide a plain `title` and local `icon`. Hosts supply translated default labels. Custom labels are displayed literally. The optional page `tab` is a short label of up to 32 characters.
+
+| Location | Component | Source or action | Format |
+| --- | --- | --- | --- |
+| account | summary-card | `account.subscription` | Tier and status |
+| account | usage-meter | `account.storage`, `account.intelligence` | `bytes` |
+| account | usage-meter | `account.campaigns` | `count` |
+| account | usage-meter | `account.budget` | `currency` |
+| account | comparison-table | `catalogue.plans` | Local offer comparison |
+| account | action | `billing.compare`, `billing.manage` | Compare locally or open management |
+| workspace | summary-card | `workspace.overview` | Selected workspace |
+| workspace | usage-meter | `workspace.campaigns` | `count` |
+| campaign | summary-card | `campaign.overview` | Selected campaign |
+| campaign | usage-meter | `campaign.sessions` | `count` |
+| campaign | action | `campaign.sessions`, `campaign.notebook` | Open a permitted destination |
+
+Use `source` for data and `action` for commands. Only meters accept `format`. Declare one to twelve distinct bindings per dashboard. PWQ rejects unknown bindings, incorrect units, cross-scope sections and a compare shortcut without a table. The host arranges the controls for the screen and preserves meter order. Status badges, meter grids and offer cards use the active theme.
+
+Try `plugins/examples/compass/plugin.yaml` by adding the following item under `installed` alongside the reading example. Restart the server with the updated registry.
+
+```yaml
+  - id: compass
+    manifest: compass/plugin.yaml
+    enabled: true
+```
+
+In a signed-in browser open **Workspace settings → General** or the cloud icon in the campaign picker. On desktop and Android open server preferences with a connected campaign selected. Each count reflects the current authorised library. Empty campaigns and view-only sessions may appear differently on native clients with a smaller synced catalogue. These counts are for navigation. Account quotas come from the provider.
+
+Only the selected billing provider can fill the managed account slot. For example, this page offers a storage meter without a subscription action.
+
+```yaml
+ui:
+  pages:
+    - id: storage
+      title: My allowances
+      tab: Limits
+      location: account
+      icon: book
+      component: dashboard
+      sections:
+        - {component: usage-meter, source: account.storage, format: bytes, title: Archive}
+```
+
+Use the complete `tests/studio/fixtures/plan-page.json` example for comparison and payment controls. A direct browser session can start checkout from an available offer or open the subscription portal when authorised. Verify and confirm a purchase with the payment provider. Desktop and Android compare locally and hand management to the browser. Checkout URLs, credentials and provider price IDs stay outside plugin declarations.
+
+Update PWQ Server before deploying dashboard manifests. Keep compatible clients installed for each supported page. Legacy `plan-comparison` and `subscription-manager` declarations are translated into the same control set. A managed server that omits plugin discovery retains its plan entry. An explicit empty inventory withdraws it. Capabilities carry page definitions only. Read saved form values from account settings.
 
 The public `compatibility.json` advertises contract versions. An authenticated client reads `GET /api/v1/account/settings` and sends `POST /api/v1/plugins/reading/pages/digest` with all fields.
 

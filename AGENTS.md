@@ -24,6 +24,8 @@ Keep grant digests, call admission and restore receipts in PWQ. Require a separa
 
 For a new account control, update the server allowlist and `quill_design::plugins` together. Render through host-owned GPUI and browser controls. Test unknown components and stale saves. Never forward executable client code, secrets, remote navigation or arbitrary markup. Run the SDK, PostgreSQL, native and dual-browser checks in the plugin guide against synthetic data.
 
+Keep dashboard bindings in `crates/quill_design/src/plugins/schema.rs` and include that source in the filtered server build. Verify the account fixture against every provider variant. Keep page discovery independent of private form values. Exercise reduced and withdrawn manifests, scoped navigation and the paired captures in the [shared UI guide](docs/development/shared-ui.md#render-plugin-account-pages). Retain the combined database rollback path until split activation is verified.
+
 ## Shared UI experiment
 
 Keep the compact transcript window bounded in Rust. The browser measures the visible cards and activates only the current edge controls. Preserve overlapping row positions without exposing transcript identifiers. Test continuous scrolling and the Personal, workspace and campaign choices in both browsers using the shared UI guide. Check Android workspace grants before restoring scoped downloads. Request waveform samples only after playback starts, in bounded ranges tied to the authorised upload.
