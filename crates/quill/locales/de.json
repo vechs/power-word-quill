@@ -3103,5 +3103,16 @@
   "Open Campaign wizard in the browser to send this entry for GM approval.": "Öffne den Kampagnenassistenten im Browser, um diesen Eintrag zur Freigabe an die Spielleitung zu senden.",
   "The active GM approves each copy in Foundry. Your original stays in PWQ.": "Die aktive Spielleitung gibt jede Kopie in Foundry einzeln frei. Dein Original bleibt in PWQ.",
   "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission.": "Speichere deine Kreationen hier. Für den MCP-Zugriff, die Quellenprüfung und das Senden an Foundry nutze den Kampagnenassistenten im Browser.",
-  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "Die Prüfung durch die Spielleitung konnte nicht gestartet werden. Prüfe das gekoppelte Relay und die Verbindung der aktiven Spielleitung. Kontrolliere vor dem erneuten Senden das Ziel in Foundry."
+  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "Die Prüfung durch die Spielleitung konnte nicht gestartet werden. Prüfe das gekoppelte Relay und die Verbindung der aktiven Spielleitung. Kontrolliere vor dem erneuten Senden das Ziel in Foundry.",
+  "Plugin library": "Plugin-Bibliothek",
+  "Plugins": "Plugins",
+  "This plugin is no longer available.": "Dieses Plugin ist nicht mehr verfügbar.",
+  "Could not save plugin settings on this device.": "Plugin-Einstellungen konnten auf diesem Gerät nicht gespeichert werden.",
+  "Refreshing…": "Aktualisieren…",
+  "Refresh failed. The saved catalogue is still available.": "Aktualisierung fehlgeschlagen. Der gespeicherte Katalog ist weiterhin verfügbar.",
+  "Saved on this device": "Auf diesem Gerät gespeichert",
+  "On this device": "Auf diesem Gerät",
+  "Could not change this plugin on this device.": "Dieses Plugin konnte auf diesem Gerät nicht geändert werden.",
+  "Installed plugins and their settings stay on this device.": "Installierte Plugins und ihre Einstellungen bleiben auf diesem Gerät.",
+  "Cannot open the local plugin library.": "Die lokale Plugin-Bibliothek lässt sich nicht öffnen."
 }

@@ -3103,5 +3103,16 @@
   "Open Campaign wizard in the browser to send this entry for GM approval.": "Abre el asistente de campaña en el navegador para enviar esta entrada al DJ para su aprobación.",
   "The active GM approves each copy in Foundry. Your original stays in PWQ.": "El DJ activo aprueba cada copia en Foundry. El original se queda en PWQ.",
   "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission.": "Guarda tus creaciones aquí. Usa el asistente de campaña del navegador para acceder a MCP, revisar las fuentes y enviar contenido a Foundry.",
-  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "No se pudo iniciar la revisión del DJ. Comprueba el relé vinculado y la conexión del DJ activo. Verifica el destino en Foundry antes de volver a enviar."
+  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "No se pudo iniciar la revisión del DJ. Comprueba el relé vinculado y la conexión del DJ activo. Verifica el destino en Foundry antes de volver a enviar.",
+  "Plugin library": "Biblioteca de complementos",
+  "Plugins": "Complementos",
+  "This plugin is no longer available.": "Este complemento ya no está disponible.",
+  "Could not save plugin settings on this device.": "No se ha podido guardar la configuración del complemento en este dispositivo.",
+  "Refreshing…": "Actualizando…",
+  "Refresh failed. The saved catalogue is still available.": "Error al actualizar. El catálogo guardado sigue disponible.",
+  "Saved on this device": "Guardado en este dispositivo",
+  "On this device": "En este dispositivo",
+  "Could not change this plugin on this device.": "No se ha podido modificar este complemento en este dispositivo.",
+  "Installed plugins and their settings stay on this device.": "Los complementos instalados y su configuración permanecen en este dispositivo.",
+  "Cannot open the local plugin library.": "No se puede abrir la biblioteca local de complementos."
 }

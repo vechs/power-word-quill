@@ -3103,5 +3103,16 @@
   "Open Campaign wizard in the browser to send this entry for GM approval.": "Open Campaign wizard in the browser to send this entry for GM approval.",
   "The active GM approves each copy in Foundry. Your original stays in PWQ.": "The active GM approves each copy in Foundry. Your original stays in PWQ.",
   "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission.": "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission.",
-  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending."
+  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.",
+  "Plugin library": "Plugin library",
+  "Plugins": "Plugins",
+  "This plugin is no longer available.": "This plugin is no longer available.",
+  "Could not save plugin settings on this device.": "Could not save plugin settings on this device.",
+  "Refreshing…": "Refreshing…",
+  "Refresh failed. The saved catalogue is still available.": "Refresh failed. The saved catalogue is still available.",
+  "Saved on this device": "Saved on this device",
+  "On this device": "On this device",
+  "Could not change this plugin on this device.": "Could not change this plugin on this device.",
+  "Installed plugins and their settings stay on this device.": "Installed plugins and their settings stay on this device.",
+  "Cannot open the local plugin library.": "Cannot open the local plugin library."
 }

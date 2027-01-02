@@ -3103,5 +3103,16 @@
   "Open Campaign wizard in the browser to send this entry for GM approval.": "브라우저에서 캠페인 마법사를 열고 이 항목을 GM에게 보내 승인을 요청하세요.",
   "The active GM approves each copy in Foundry. Your original stays in PWQ.": "접속 중인 GM이 Foundry에서 각 사본을 승인합니다. 원본은 PWQ에 남습니다.",
   "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission.": "창작물을 여기에 저장하세요. MCP 접근, 출처 검토 및 Foundry 제출은 브라우저의 캠페인 마법사에서 진행하세요.",
-  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "GM 검토를 시작할 수 없습니다. 페어링된 릴레이와 접속 중인 GM의 연결 상태를 확인하세요. 다시 보내기 전에 Foundry에서 대상을 확인하세요."
+  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "GM 검토를 시작할 수 없습니다. 페어링된 릴레이와 접속 중인 GM의 연결 상태를 확인하세요. 다시 보내기 전에 Foundry에서 대상을 확인하세요.",
+  "Plugin library": "플러그인 라이브러리",
+  "Plugins": "플러그인",
+  "This plugin is no longer available.": "이 플러그인은 더 이상 사용할 수 없습니다.",
+  "Could not save plugin settings on this device.": "이 기기에 플러그인 설정을 저장할 수 없습니다.",
+  "Refreshing…": "새로 고치는 중…",
+  "Refresh failed. The saved catalogue is still available.": "새로 고치지 못했습니다. 저장된 카탈로그는 계속 사용할 수 있습니다.",
+  "Saved on this device": "이 기기에 저장됨",
+  "On this device": "이 기기에서",
+  "Could not change this plugin on this device.": "이 기기에서 플러그인을 변경할 수 없습니다.",
+  "Installed plugins and their settings stay on this device.": "설치된 플러그인과 설정은 이 기기에만 저장됩니다.",
+  "Cannot open the local plugin library.": "로컬 플러그인 라이브러리를 열 수 없습니다."
 }

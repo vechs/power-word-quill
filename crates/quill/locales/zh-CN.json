@@ -3103,5 +3103,16 @@
   "Open Campaign wizard in the browser to send this entry for GM approval.": "请在浏览器中打开战役向导，将此条目提交给 GM 审批。",
   "The active GM approves each copy in Foundry. Your original stays in PWQ.": "当前在线的 GM 会在 Foundry 中逐一审批副本。原件保留在 PWQ 中。",
   "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission.": "在此保存你的创作。请使用浏览器中的战役向导访问 MCP、审阅来源和向 Foundry 提交内容。",
-  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "无法启动 GM 审核。请检查已配对的中继和当前在线 GM 的连接。重新发送前，请先在 Foundry 中核实目标位置。"
+  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "无法启动 GM 审核。请检查已配对的中继和当前在线 GM 的连接。重新发送前，请先在 Foundry 中核实目标位置。",
+  "Plugin library": "插件库",
+  "Plugins": "插件",
+  "This plugin is no longer available.": "此插件已不可用。",
+  "Could not save plugin settings on this device.": "无法在此设备上保存插件设置。",
+  "Refreshing…": "正在刷新…",
+  "Refresh failed. The saved catalogue is still available.": "刷新失败。仍可使用已保存的目录。",
+  "Saved on this device": "已保存在此设备上",
+  "On this device": "在此设备上",
+  "Could not change this plugin on this device.": "无法在此设备上更改此插件。",
+  "Installed plugins and their settings stay on this device.": "已安装的插件及其设置仅保存在此设备上。",
+  "Cannot open the local plugin library.": "无法打开本地插件库。"
 }

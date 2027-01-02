@@ -3103,5 +3103,16 @@
   "Open Campaign wizard in the browser to send this entry for GM approval.": "Ouvrez l’assistant de campagne dans le navigateur pour soumettre cette entrée à l’approbation du MJ.",
   "The active GM approves each copy in Foundry. Your original stays in PWQ.": "Le MJ actif approuve chaque copie dans Foundry. Votre original reste dans PWQ.",
   "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission.": "Enregistrez vos créations ici. Utilisez l’assistant de campagne dans le navigateur pour accéder à MCP, vérifier les sources et envoyer du contenu à Foundry.",
-  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "Impossible de lancer la révision par le MJ. Vérifiez le relais associé et la connexion du MJ actif. Vérifiez la destination dans Foundry avant tout nouvel envoi."
+  "Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.": "Impossible de lancer la révision par le MJ. Vérifiez le relais associé et la connexion du MJ actif. Vérifiez la destination dans Foundry avant tout nouvel envoi.",
+  "Plugin library": "Bibliothèque de modules",
+  "Plugins": "Modules",
+  "This plugin is no longer available.": "Ce module n’est plus disponible.",
+  "Could not save plugin settings on this device.": "Impossible d’enregistrer les paramètres du module sur cet appareil.",
+  "Refreshing…": "Actualisation…",
+  "Refresh failed. The saved catalogue is still available.": "Échec de l’actualisation. Le catalogue enregistré reste disponible.",
+  "Saved on this device": "Enregistré sur cet appareil",
+  "On this device": "Sur cet appareil",
+  "Could not change this plugin on this device.": "Impossible de modifier ce module sur cet appareil.",
+  "Installed plugins and their settings stay on this device.": "Les modules installés et leurs paramètres restent sur cet appareil.",
+  "Cannot open the local plugin library.": "Impossible d’ouvrir la bibliothèque locale de modules."
 }
