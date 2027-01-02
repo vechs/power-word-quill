@@ -45,7 +45,7 @@ pub(crate) enum Request {
     },
     Settings {
         scope: String,
-        save: Option<(AccountPreferences, Value)>,
+        save: Option<Box<(AccountPreferences, Value)>>,
         plugin: Option<(String, Value)>,
         reply: mpsc::Sender<io::Result<AccountPreferences>>,
     },
@@ -78,7 +78,7 @@ impl Client {
             .send(Action::Preferences(Box::new(Request::Settings {
                 scope: scope.into(),
                 plugin: None,
-                save: save.map(|(previous, values)| (previous.clone(), values)),
+                save: save.map(|(previous, values)| Box::new((previous.clone(), values))),
                 reply,
             })));
         rx
@@ -124,7 +124,7 @@ impl Remote {
                 plugin,
                 reply,
             } => {
-                let result = self.exchange_preferences(&scope, save, plugin);
+                let result = self.exchange_preferences(&scope, save.map(|s| *s), plugin);
                 let _ = reply.send(result);
             }
             Request::Usage { scope, reply } => {
