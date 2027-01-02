@@ -55,6 +55,19 @@ impl Catalog {
         Self::parse(OFFLINE)
     }
 
+    /// Validate a static index using the same limits and schema as the native loader.
+    /// # Errors
+    /// Rejects corrupt data, unsupported packages and unrecognised fields.
+    pub fn verify(input: impl std::io::Read) -> Result<(), Error> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        input
+            .take(LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Error::Storage)?;
+        Self::parse(&bytes).map(|_| ())
+    }
+
     fn parse(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() > LIMIT {
             return Err(Error::Invalid);
@@ -183,18 +196,40 @@ impl Package {
             return Err(Error::Invalid);
         }
         let expected = pages.len();
+        let mut populated = 0;
         for page in &mut pages {
             if page["component"] == "form" {
                 let id = page["id"].as_str().ok_or(Error::Invalid)?;
-                page["values"] = settings.get(id).cloned().unwrap_or_else(|| json!({}));
+                if let Some(values) = settings.get(id) {
+                    populated += 1;
+                    page["values"] = values.clone();
+                } else {
+                    page["values"] = json!({});
+                }
                 page["revision"] = json!(revision);
             }
         }
         let projected = account_pages(
             &json!([{"id":self.id, "name":self.name, "version":self.version, "pages":pages}]),
         );
-        if projected.len() != expected {
+        if projected.len() != expected || populated != settings.len() {
             return Err(Error::Invalid);
+        }
+        // The host projection discards unknown control keys. Require an exact round trip
+        // for every saved page so stale or injected fields cannot survive unnoticed.
+        for page in &projected {
+            let path = page.path();
+            let id = path.rsplit('/').next().ok_or(Error::Invalid)?;
+            if let Some(values) = settings.get(id) {
+                let draft = page
+                    .controls
+                    .iter()
+                    .map(|c| c.initial.clone())
+                    .collect::<Vec<_>>();
+                if page.submission(&draft).ok_or(Error::Invalid)?["values"] != *values {
+                    return Err(Error::Invalid);
+                }
+            }
         }
         Ok(projected)
     }
