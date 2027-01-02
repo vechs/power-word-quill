@@ -40,19 +40,7 @@ impl Controls {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(self.glyph(
-                        if checked {
-                            Glyph::Check.path()
-                        } else {
-                            Glyph::Remove.path()
-                        },
-                        metrics::ICON,
-                        if checked {
-                            self.palette.accent
-                        } else {
-                            self.palette.muted
-                        },
-                    ))
+                    .child(self.checkbox_face(checked))
                     .child(div().flex_1().whitespace_normal().child(label))
                     .on_click(move |_, window, cx| change((!checked).to_string(), window, cx))
                     .into_any_element();

@@ -242,11 +242,20 @@ impl Controls {
         name: impl Into<SharedString>,
         selected: bool,
     ) -> Stateful<Div> {
-        let p = self.palette;
         self.control(id)
             .role(Role::CheckBox)
             .aria_toggled(selected.into())
             .aria_label(name)
+            .size(px(18.))
+            .p_0()
+            .child(self.checkbox_face(selected))
+    }
+
+    // A labelled row and a standalone box must each expose just one checkbox.
+    fn checkbox_face(self, selected: bool) -> Div {
+        let p = self.palette;
+        div()
+            .flex_none()
             .size(px(18.))
             .p_0()
             .rounded_sm()
