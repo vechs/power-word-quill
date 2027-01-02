@@ -18,18 +18,11 @@ pub fn outline(category: &str) -> &'static [&'static str] {
     }
 }
 
-/// Categories in Curate order. Only these nine are knowledge classifications.
-pub const CATEGORIES: [&str; 9] = [
-    "Session",
-    "Character",
-    "Monster",
-    "Lore",
-    "Location",
-    "Faction",
-    "Item",
-    "Quest",
-    "Event",
-];
+// Share the wire order without pulling the claim planner into mobile sync.
+// The independent server image already packages this source in its own crate.
+#[path = "../../../quill_intelligence/src/categories.rs"]
+mod categories;
+pub use categories::CATEGORIES;
 
 /// The journal can also display ordinary Notebook material.
 pub const COLLECTIONS: [&str; 10] = {

@@ -217,11 +217,15 @@ fn pack_query(raw: &str) -> String {
 }
 
 impl App {
+    pub(crate) fn wizard_access(&self) -> quill_design::navigation::WizardAccess {
+        quill_design::navigation::WizardAccess::check(
+            self.administration_available() && !self.campaign_paused(),
+            !s(&self.selected, "campaign_id").is_empty(),
+            quill_design::vtt::can_design(&self.role()),
+        )
+    }
     pub(crate) fn wizard_available(&self) -> bool {
-        self.administration_available()
-            && !self.campaign_paused()
-            && quill_design::vtt::can_design(&self.role())
-            && !s(&self.selected, "campaign_id").is_empty()
+        self.wizard_access() == quill_design::navigation::WizardAccess::Open
     }
     pub(crate) fn stop_wizard(&mut self) {
         self.accounts.wizard = Wizard::default();

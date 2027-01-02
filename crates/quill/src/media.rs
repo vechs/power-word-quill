@@ -35,7 +35,9 @@ use std::{
 use tokio::sync::mpsc::UnboundedSender;
 #[cfg(not(target_os = "linux"))]
 pub(crate) use tools::native_helper;
-pub use tools::{command, packaged_file, tool};
+#[cfg(target_os = "linux")]
+pub use tools::tool;
+pub use tools::{command, packaged_file};
 use uuid::Uuid;
 
 const RATE: f64 = 16_000.;

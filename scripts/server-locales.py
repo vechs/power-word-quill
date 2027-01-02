@@ -33,6 +33,10 @@ def generate():
     # and already translated in the desktop catalogue. Never scan dynamic
     # content, arbitrary strings, user names or wire-level field values.
     english = json.loads((CRATES / "quill" / "locales" / "en.json").read_text(encoding="utf-8"))
+    # Native and browser guidance now shares the Rust navigation registry.
+    wizard = (CRATES / "quill_design/src/navigation/wizard.rs").read_text(encoding="utf-8")
+    labels.update(label for label in re.findall(r'"([^"\\\n]+)"', wizard.split("#[cfg(test)]")[0])
+                  if label in english)
     fixed = re.compile(r'\b(?:caption\(\s*"\w+",\s*|(?:command|labelled|refresh_button|tool_icon)\(\s*)"([^"\\\n]+)"')
     labels.update({  # Offline drafts, workspace management and billing
         'Browser drafts',

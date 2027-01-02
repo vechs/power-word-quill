@@ -2,7 +2,9 @@
 //! and translate labels at render time. Visibility is never an access check.
 use crate::Glyph;
 mod pages;
+mod wizard;
 pub use pages::{Access, Page, Platform};
+pub use wizard::{WizardAccess, WizardReview};
 
 /// Campaign picker endpoint. The preceding cloud button already opens sync status.
 /// Hosts choose whether campaign administration is available for this account.

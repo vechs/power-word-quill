@@ -296,6 +296,15 @@ The providers have different access models. [LegendKeeper’s API](https://www.l
 5. If a note embeds a PNG such as `![[Lantern.png]]` or `![Lamp](<./Lantern (West).png>)`, select its filename to preview and attach one optional cover. Select it again to remove it. PWQ accepts static PNGs up to 512 KiB and 2,048 pixels per side, strips metadata and checks the size again. Other attachments stay as text. PWQ never downloads linked files.
 6. Choose **Save changes** to save the reviewed selection together. If the notebook changed or a target has an unfinished draft, finish the draft and review again. Cancel leaves everything untouched. For a Knowledge update, **Claim history** keeps the previous claim. Neither importing nor reviewing changes any source files, including player notes.
 
+**Review a folder again** by choosing the same source, destination and folder. For Obsidian and LegendKeeper, **Saved copies** narrows the list to paths already imported into that private destination. PWQ compares a digest of each selected location with its saved origin. A file rename or move can break the match. Neither the title nor an ID in the file establishes identity. With nothing selected, **Select this page** selects up to 24 visible matches. You can deselect any before **Review**. Switching filters retains your selection.
+
+**Preview** compares the selected titles and bodies with their saved copies. No files or entries change during this step.
+
+- **New** has no matching source or competing title.
+- **Current** matches the saved title and body. Leave it on **Skip**, or use **Link existing** if a new Obsidian note should link to it.
+- **Changes** lists the differing fields. Choose **Review update** to compare both versions and stage only the fields you accept. Differences can include your local edits. Updating keeps the existing entry ID, links and backlinks. Choosing **New copy** deliberately makes a separate entry.
+- **Conflict** can indicate a competing title, multiple copies or an unfinished destination draft. Finish the draft or resolve the duplicate before reviewing the update again.
+
 [Obsidian Export](../assistant/obsidian.md) remains in early preview. Start with a new vault and keep regular backups or Git history.
 
 ### Ask about a subject

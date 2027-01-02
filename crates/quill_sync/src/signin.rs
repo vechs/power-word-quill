@@ -64,7 +64,7 @@ pub fn locations() -> &'static [Location] {
 }
 
 // Preserve retry guidance without retaining URLs, responses or credentials.
-fn transport_error(error: ureq::Error) -> io::Error {
+fn transport_error(error: &ureq::Error) -> io::Error {
     use io::ErrorKind;
     let kind = match error {
         ureq::Error::StatusCode(401 | 403) => ErrorKind::PermissionDenied,
@@ -244,7 +244,7 @@ fn post(base: &str, route: &str, body: &Value, bearer: Option<&str>) -> io::Resu
     }
     let mut res = req
         .send(serde_json::to_vec(body)?)
-        .map_err(transport_error)?;
+        .map_err(|error| transport_error(&error))?;
     if !res.status().is_success() {
         return Err(failure());
     }

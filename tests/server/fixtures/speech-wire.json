@@ -1,0 +1,44 @@
+{
+  "upload": "00000000-0000-4000-8000-000000000001",
+  "window": [60000, 61000],
+  "decoder": {
+    "system_info": "never forwarded",
+    "transcription": [
+      {
+        "text": " Café opens.",
+        "offsets": {"from": 0, "to": 600},
+        "tokens": [
+          {"text": " Caf", "offsets": {"from": 0, "to": 200}, "p": 1.0},
+          {"text": "é", "offsets": {"from": 200, "to": 300}, "p": 0.5},
+          {"text": " opens.", "offsets": {"from": 330, "to": 640}}
+        ]
+      },
+      {
+        "text": " At dawn.",
+        "offsets": {"from": 650, "to": 1050},
+        "tokens": [{"text": " At", "offsets": {"from": 650, "to": 800}}]
+      }
+    ]
+  },
+  "turns": [
+    {"start_ms": 0, "end_ms": 600, "speaker_number": 64},
+    {"start_ms": 650, "end_ms": 1040, "speaker_number": 1},
+    {"start_ms": 780, "end_ms": 860, "speaker_number": 2}
+  ],
+  "completion": {
+    "result": "Café opens.\nAt dawn.\n",
+    "speech": {
+      "upload_id": "00000000-0000-4000-8000-000000000001",
+      "segments": [
+        {
+          "start_ms": 60000, "end_ms": 60600, "text": "Café opens.", "speaker_number": 64,
+          "words": [
+            {"start_ms": 60000, "end_ms": 60300, "text": "Café", "confidence": 0.5},
+            {"start_ms": 60330, "end_ms": 60600, "text": "opens.", "confidence": null}
+          ]
+        },
+        {"start_ms": 60650, "end_ms": 61000, "text": "At dawn.", "words": []}
+      ]
+    }
+  }
+}

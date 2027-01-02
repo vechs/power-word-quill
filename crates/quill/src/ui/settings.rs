@@ -46,6 +46,12 @@ pub(super) enum PathTarget {
     ReviewModel,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Folder {
+    Transcripts,
+    Vault,
+}
+
 impl PathTarget {
     fn is_model(self) -> bool {
         matches!(self, Self::Model | Self::ReviewModel)
@@ -312,19 +318,20 @@ impl Desktop {
         .detach();
     }
 
-    pub(super) fn path_row(&self, target: PathTarget, value: &Field, cx: &Context<Self>) -> Div {
-        let (id, hint, title) = match target {
-            PathTarget::Transcripts => (
+    pub(super) fn path_row(&self, folder: Folder, value: &Field, cx: &Context<Self>) -> Div {
+        let (target, id, hint, title) = match folder {
+            Folder::Transcripts => (
+                PathTarget::Transcripts,
                 "transcript-path",
                 tr("Transcripts folder"),
                 tr("Choose folder…"),
             ),
-            PathTarget::Vault => (
+            Folder::Vault => (
+                PathTarget::Vault,
                 "vault-path",
                 tr("Optional vault folder"),
                 tr("Choose folder…"),
             ),
-            PathTarget::Model | PathTarget::ReviewModel => unreachable!("model picker is separate"),
         };
         let clear = value.clone();
         div()
@@ -696,7 +703,7 @@ impl Desktop {
                 .child(self.release_settings(draft,cx))
                 .child(
                     setting_group(tr("Transcript folder"))
-                        .child(self.path_row(PathTarget::Transcripts, root, cx))
+                        .child(self.path_row(Folder::Transcripts, root, cx))
                         .child(label(tr("Saving a new location moves your campaign folders there.")).whitespace_normal()),
                 )
                 .child(

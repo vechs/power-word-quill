@@ -43,6 +43,18 @@ fn system_selection_requires_owner_even_without_a_shared_session() {
     assert_eq!(last(&app)["body"], json!({"base":0,"system":"pf2e"}));
 }
 #[test]
+fn stale_navigation_explains_role_then_disconnection_without_opening() {
+    let mut app = gm_app();
+    app.workspace["role"] = json!("player");
+    app.go("Wizard");
+    assert!(app.notice.contains("campaign owner"));
+    app.logged_in = false;
+    app.go("Wizard");
+    assert!(app.notice.contains("Reconnect"));
+    assert!(app.effects.is_empty());
+}
+
+#[test]
 fn readiness_distinguishes_transport_destination_and_source_review() {
     let mut app = open();
     assert!(format!("{:?}", app.wizard_workspace()).contains("separate review"));
@@ -1274,6 +1286,19 @@ fn paired_review_is_one_action_and_never_exposes_a_ticket_or_accepts_changed_con
         );
         assert!(!format!("{:?}", app.wizard_workspace()).contains("private-ticket"));
         assert!(app.get("wizard-token").is_empty());
+        if stale.is_empty() {
+            app.effects.clear();
+            let epoch = app.accounts.wizard.epoch;
+            app.accounts_action(
+                "a:wizard-status",
+                &json!({"epoch":epoch,"status":"unavailable"}).to_string(),
+            );
+            let result = format!("{:?}", app.wizard_workspace());
+            assert!(result.contains("active GM connection"));
+            assert!(!result.contains("GM library token"));
+            app.accounts_action("a:wizard-send", "");
+            assert!(app.effects.is_empty());
+        }
     }
 }
 

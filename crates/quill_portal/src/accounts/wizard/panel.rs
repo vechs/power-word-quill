@@ -5,24 +5,20 @@ fn back() -> Node {
     command("Back to library", "a:wizard-back").glyph(Glyph::Back.path())
 }
 impl App {
-    fn wizard_readiness(&self) -> Node {
+    fn wizard_readiness(&self, native: bool) -> Node {
         let wizard = &self.accounts.wizard;
-        let status = if wizard.data["system"] != "pf2e" {
-            "5e drafts stay in PWQ. Save, edit or copy to another 5e campaign."
-        } else if !wizard.can_export() {
-            "Source terms prevent copying or exporting this entry."
-        } else if !self.accounts.secure {
-            "Use HTTPS to request Foundry review. You can still save drafts."
-        } else if !wizard.can_publish() {
-            "No review destination. Check the campaign relay and GM access, then refresh."
-        } else if !wizard.sources_reviewed() {
-            "Review the cited sources before copying or sending."
-        } else if wizard.attached() && wizard.paired_target().is_none() {
-            "Pair a supported Foundry relay before sending artwork."
-        } else if wizard.paired_target().is_some() {
-            "The active GM approves each copy in Foundry. Your original stays in PWQ."
+        let review = quill_design::navigation::WizardReview {
+            pf2e: wizard.data["system"] == "pf2e",
+            exportable: wizard.can_export(),
+            provider: wizard.can_publish(),
+            reviewed: wizard.sources_reviewed(),
+            artwork: wizard.attached(),
+            paired: wizard.paired_target().is_some(),
+        };
+        let status = if native && wizard.step == Step::List && review.pf2e {
+            "Save your creations here. Use Campaign wizard in the browser for MCP access, source review and Foundry submission."
         } else {
-            "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review."
+            review.guidance((!native).then_some(self.accounts.secure))
         };
         caption("small", status).class("wizard-destination")
     }
@@ -83,13 +79,17 @@ impl App {
     }
 
     pub(crate) fn wizard_panel(&self) -> Node {
+        self.wizard_panel_for(false)
+    }
+
+    pub(crate) fn wizard_panel_for(&self, native: bool) -> Node {
         let w = &self.accounts.wizard;
         let mut rows = vec![];
         let pf = w.data["system"] == "pf2e";
         if !self.wizard_active() {
             return group(
                 "wizard-panel",
-                vec![caption("p", "Campaign ownership required.")],
+                vec![caption("p", self.wizard_access().guidance())],
             );
         }
         if !w.pending.is_empty()
@@ -166,7 +166,7 @@ impl App {
                         command("MCP access", "a:wizard-mcp").disabled(!pf),
                     ];
                     rows.push(group("row wizard-library-head", library));
-                    rows.push(self.wizard_readiness());
+                    rows.push(self.wizard_readiness(native));
                     w.library_rows(&mut rows);
                 }
             }
@@ -420,7 +420,7 @@ impl App {
                         .disabled(!w.sources_reviewed() || !w.can_export() || w.restricted()),
                     command("Delete", "a:wizard-delete").class("danger"),
                 ];
-                rows.push(self.wizard_readiness());
+                rows.push(self.wizard_readiness(native));
                 if let Some(destination) = w.publication_destination() {
                     rows.push(caption("small", destination));
                     let label = if let Some(target) = w.paired_target() {
@@ -549,7 +549,7 @@ impl App {
                     "unsupported_artwork"=>"Nothing sent. Update the relay and Foundry connector to support artwork, then reconnect the GM.",
                     "unsupported_range"=>"Nothing sent. The relay and connector must both support ranged strikes. Update them and reconnect the GM.",
                     "unsupported_encounter"=>"Nothing sent. The connected module does not advertise linked encounters. Update the connector and reconnect the GM.",
-                    "unavailable" if w.paired_target().is_some()=>"Could not open GM review. Check the paired relay and the active GM connection.",
+                    "unavailable" if w.paired_target().is_some()=>"Could not open GM review. Check the paired relay and active GM connection. Verify the destination in Foundry before resending.",
                     "unavailable"=>"Could not connect. Check the relay and GM library token.",
                     _=>"Creation was not confirmed. Check Foundry before sending another request.",
                 }));

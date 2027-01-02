@@ -617,3 +617,15 @@ Keep sync startup failures scoped to the affected campaign. Missing checkpoints 
 
 Keep coverage local to the linked account and campaign. Never treat a text checkpoint as proof of a recoverable backup. Recheck both copies before a reviewed rich download and keep inline images paired with the selected text.
 Resolve the Windows media helper from the current executable and propagate discovery failures. Keep packet clocks and spill order intact across backpressure. Require an unambiguous speaker lead before assigning a dominant speaker in live or deferred capture. Check labelled tracks with `cargo test --locked -p power-word-quill labelled_attribution` and run `python3 tests/discord/attribution.py --self-test` without a live connection.
+
+Exercise desktop backups only with synthetic libraries and a disposable Restic repository. Run `python3 tests/build/test_library_backup.py`. Keep the source closed and separate from the restore. Compare all included files with bounded reads and never emit private paths, content or hashes in the comparison report.
+
+Recheck the session workflow scorecard in docs/development/shared-ui.md. Bind transcript downloads to the selected format, revision and current copy grant. Keep browser draft indexes scoped to authorised titles and load bodies only when opened. Cancel stale playback grants and clear buffering feedback on track changes.
+
+Keep review decisions bound to server-issued draft states. Only pending and reconcile are actionable. Pin each historical grant and revision through commit, keep excerpts out of diagnostics and preserve private citations across linked evidence cards. Exercise synthetic evaluations with cargo test --locked -p quill_intelligence --test quality_v1 -- --nocapture and two replicas with tests/server/intelligence.py.
+
+Keep Wizard access and next-step guidance in quill_design::navigation. Hosts must recheck the current account and campaign before acting. Retain native export restrictions and distinguish source review from unavailable providers. Exercise paired GM disconnects without retrying.
+
+Use the canonical Markdown location digest to find saved private copies within the selected campaign, provider and destination. Never infer identity from an imported title or frontmatter. Keep every batch decision on Skip until reviewed. Rebuild the update plan at save and test repeated imports with reciprocal links via `cargo test --locked -p power-word-quill transfer::vault`.
+
+Keep mobile host tests in the unsigned Mac test job. Exercise both consumers of the shared speech fixture and preserve the journal category order in sync and intelligence. Run the replacement test before changing the server catalogue cache.

@@ -7,13 +7,15 @@ const ROUTE: Route = Route {
 };
 
 fn review(root: &Path, book: &Book) -> Folder {
-    let mut folder = Folder::new(Index::scan(root, Obsidian).expect("index"));
+    let index = Index::scan(root, Obsidian).expect("index");
+    let mapped = index.mapped(&Folder::saved_identities(ROUTE, book));
+    let mut folder = Folder::new(index, mapped);
     folder.selected = (0..folder.index.notes.len()).collect();
-    folder.pages = folder
+    let pages = folder
         .index
         .load(&folder.selected, Kind::Knowledge)
         .expect("Markdown");
-    folder.generation = book.generation();
+    folder.begin_review(pages, ROUTE, book);
     folder
 }
 
@@ -329,7 +331,10 @@ fn provider_batches_use_the_same_origins_as_single_files_and_never_follow_links(
             from: source,
             to: Journal,
         };
-        let mut folder = Folder::new(Index::scan(&root, source).expect("source files"));
+        let mut folder = Folder::new(
+            Index::scan(&root, source).expect("source files"),
+            BTreeSet::new(),
+        );
         assert_eq!(folder.index.notes.len(), 2);
         assert!(folder.index.image_name(0).is_none());
         folder.selected.extend([0, 1]);
@@ -437,5 +442,99 @@ fn a_staged_folder_update_preserves_the_unselected_field_until_explicit_save() -
     assert_eq!(verified.items[0].title, "Pier");
     assert_eq!(verified.items[0].text, "New timetable");
     assert_eq!(fs::read_to_string(note)?, "# New pier\nNew timetable");
+    Ok(())
+}
+
+#[test]
+fn saved_copy_filter_uses_exact_location_provider_and_private_destination() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("Other"))?;
+    fs::write(root.join("Page.md"), "Initial text")?;
+    fs::write(root.join("Other/Page.md"), "Initial text")?;
+    let mut book = Book::default();
+    let mut folder = review(root, &book);
+    assert!(folder.mapped.is_empty());
+    folder.pages[0].action = Decision::Copy;
+    folder.save(ROUTE, &mut book, &root.join("Notebook.json"))?;
+    assert_eq!(folder.index.notes[0], "Other/Page.md");
+    // An invalid edit still appears in the filter. Discovery never opens it.
+    fs::write(root.join("Other/Page.md"), [0xff])?;
+    let index = Index::scan(root, Obsidian).expect("index");
+    assert_eq!(
+        index.mapped(&Folder::saved_identities(ROUTE, &book)),
+        [0].into()
+    );
+    assert!(index.load(&[0].into(), Kind::Knowledge).is_err());
+    for route in [
+        Route {
+            to: Notebook,
+            ..ROUTE
+        },
+        Route {
+            from: LegendKeeper,
+            ..ROUTE
+        },
+    ] {
+        assert!(Folder::saved_identities(route, &book).is_empty());
+    }
+    book.items[0].author = Some(Uuid::new_v4());
+    assert!(Folder::saved_identities(ROUTE, &book).is_empty());
+    Ok(())
+}
+
+#[test]
+fn repeating_a_linked_vault_review_preserves_both_ids_and_backlinks() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("Selection");
+    let path = dir.path().join("Notebook.json");
+    fs::create_dir(&root)?;
+    let note = root.join("Beacon.md");
+    fs::write(&note, "# Lighthouse\nSee [[Keeper]]")?;
+    fs::write(root.join("Keeper.md"), "At [[Beacon]]")?;
+    let mut book = Book::default();
+    let mut folder = review(&root, &book);
+    assert!(folder.pages.iter().all(|p| p.preview == Preview::New));
+    for page in &mut folder.pages {
+        page.action = Decision::Copy;
+    }
+    let beacon = folder.pages[0].item.id;
+    let keeper = folder.pages[1].item.id;
+    folder.save(ROUTE, &mut book, &path)?;
+
+    for i in 1..=2 {
+        let edited = format!("# Beacon {i}\nReview {i} with [[Keeper]]");
+        fs::write(&note, &edited)?;
+        let before = fs::read(&path)?;
+        let mut book = Book::read(&path)?;
+        let mut folder = review(&root, &book);
+        assert_eq!(folder.mapped, [0, 1].into());
+        assert_eq!(folder.pages[0].preview, Preview::Changes([true, true]));
+        assert_eq!(folder.pages[1].preview, Preview::Current);
+        assert!(folder.pages.iter().all(|p| p.action == Decision::Skip));
+        folder.stage_update(folder.pages[0].item.key(), beacon, [true, true]);
+        assert_eq!(fs::read(&path)?, before);
+        assert_eq!(folder.save(ROUTE, &mut book, &path)?, [beacon].into());
+        assert_eq!(fs::read_to_string(&note)?, edited);
+        let saved = Book::read(&path)?;
+        assert_eq!(saved.items.len(), 2);
+        assert_eq!(saved.items[0].id, beacon);
+        assert_eq!(saved.items[0].links, [keeper]);
+        assert_eq!(saved.items[1].id, keeper);
+        assert_eq!(saved.items[1].links, [beacon]);
+        let again = review(&root, &saved);
+        assert!(
+            again
+                .pages
+                .iter()
+                .all(|p| p.preview == Preview::Current && !p.action.writes())
+        );
+    }
+
+    let mut saved = Book::read(&path)?;
+    let mut duplicate = saved.items[0].clone();
+    duplicate.id = Uuid::new_v4();
+    saved.items.push(duplicate);
+    assert_eq!(review(&root, &saved).pages[0].preview, Preview::Conflict);
     Ok(())
 }

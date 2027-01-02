@@ -53,11 +53,11 @@ impl Segment {
 }
 
 impl Speech {
-    pub(super) fn has_speakers(&self) -> bool {
+    fn has_speakers(&self) -> bool {
         self.segments.iter().any(|s| s.speaker_number.is_some())
     }
 
-    pub(super) fn in_window(&self, (start, end): (Option<i64>, Option<i64>)) -> bool {
+    fn in_window(&self, (start, end): (Option<i64>, Option<i64>)) -> bool {
         self.segments.iter().all(|segment| {
             start.is_none_or(|s| i64::from(segment.start_ms) >= s)
                 && end.is_none_or(|e| i64::from(segment.end_ms) <= e)
@@ -68,8 +68,12 @@ impl Speech {
         self,
         upload: Option<Uuid>,
         result: Option<&str>,
+        window: (Option<i64>, Option<i64>),
+        diarise: bool,
     ) -> ApiResult<sqlx::types::Json<Vec<Segment>>> {
         if upload != Some(self.upload_id)
+            || !self.in_window(window)
+            || (!diarise && self.has_speakers())
             || !(1..=16384).contains(&self.segments.len())
             || !self.segments.iter().map(|s| s.start_ms).is_sorted()
             || !self.segments.iter().all(Segment::valid)
@@ -90,6 +94,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn speech_wire_contract() {
+        let case: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tests/server/fixtures/speech-wire.json"
+        ))
+        .expect("synthetic worker completion");
+        let upload: Uuid = serde_json::from_value(case["upload"].clone()).expect("upload");
+        let (start, end): (i64, i64) =
+            serde_json::from_value(case["window"].clone()).expect("window");
+        let check = |id, start, end, diarise| {
+            let body: super::super::Completion =
+                serde_json::from_value(case["completion"].clone()).expect("completion envelope");
+            body.speech.expect("detail").checked(
+                Some(id),
+                body.result.as_deref(),
+                (Some(start), Some(end)),
+                diarise,
+            )
+        };
+        let stored = check(upload, start, end, true).expect("accepted worker completion");
+        assert_eq!(
+            serde_json::to_value(stored.0).expect("stored speech"),
+            case["completion"]["speech"]["segments"]
+        );
+        assert!(check(upload, start, end, false).is_err());
+        assert!(check(Uuid::nil(), start, end, true).is_err());
+        assert!(check(upload, start + 1, end, true).is_err());
+        assert!(check(upload, start, end - 1, true).is_err());
+        let mut unexpected = case["completion"].clone();
+        unexpected["speech"]["segments"][0]["words"][0]["path"] = serde_json::json!("private");
+        assert!(serde_json::from_value::<super::super::Completion>(unexpected).is_err());
+    }
+
+    #[test]
     fn reject_unrelated_or_invalid_word_timings() {
         let sample = || Speech {
             upload_id: Uuid::nil(),
@@ -106,7 +143,10 @@ mod tests {
                 }],
             }],
         };
-        let check = |s: Speech| s.checked(Some(Uuid::nil()), Some("Landing")).is_ok();
+        let check = |s: Speech| {
+            s.checked(Some(Uuid::nil()), Some("Landing"), (None, None), true)
+                .is_ok()
+        };
         assert!(check(sample()));
         assert!(!sample().has_speakers());
         let mut grouped = sample();
@@ -118,10 +158,14 @@ mod tests {
             grouped.segments[0].speaker_number = Some(invalid);
             assert!(!check(grouped));
         }
-        assert!(sample().checked(None, Some("Landing")).is_err());
         assert!(
             sample()
-                .checked(Some(Uuid::nil()), Some("Unexpected"))
+                .checked(None, Some("Landing"), (None, None), true)
+                .is_err()
+        );
+        assert!(
+            sample()
+                .checked(Some(Uuid::nil()), Some("Unexpected"), (None, None), true)
                 .is_err()
         );
         let mut s = sample();

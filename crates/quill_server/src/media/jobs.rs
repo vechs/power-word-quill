@@ -496,10 +496,7 @@ pub(super) async fn complete(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(conflict)?;
-        if !detail.in_window((start, end)) || (!diarise && detail.has_speakers()) {
-            return Err(bad());
-        }
-        Some(detail.checked(upload, body.result.as_deref())?)
+        Some(detail.checked(upload, body.result.as_deref(), (start, end), diarise)?)
     } else {
         None
     };

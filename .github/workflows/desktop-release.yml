@@ -340,6 +340,10 @@ jobs:
           bash tests/microphone/check.sh
           cargo test --locked --workspace --target-dir "$(bash scripts/desktop-target.sh)"
           cargo test --locked -p quill_core --target-dir "$(bash scripts/desktop-target.sh)" streamable_http_auth_scope_and_lifecycle -- --ignored
+      - name: Check mobile access, offline recovery and foreground lifecycle
+        run: |
+          python3 -m unittest discover -s tests/android
+          cargo test --locked --manifest-path crates/quill_mobile/Cargo.toml --lib --target-dir target/mobile
 
   sign-macos:
     name: Sign and notarise macOS ARM64

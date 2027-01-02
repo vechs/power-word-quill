@@ -466,3 +466,15 @@ It never receives the release signing key. Run the [Android device checks](andro
 separately. Portal comparisons use synthetic sessions in Chrome and Firefox.
 Keep the [long recording checks](#check-long-recordings) and real microphone
 verification separate from ordinary CI.
+
+## Speech and journal wire contracts
+
+The server checks workflow runs both standalone test suites on changes to `tests/server/`. Keep the synthetic decoder, anonymous turns, recording window and exact expected completion together in `tests/server/fixtures/speech-wire.json`. Check the producer and consumer before changing this fixture.
+
+```sh
+cargo test --locked --manifest-path crates/quill_worker/Cargo.toml speech_wire_contract
+cargo test --locked --manifest-path crates/quill_server/Cargo.toml speech_wire_contract
+cargo test --locked -p quill_intelligence -p quill_sync journal_order_is_stable
+```
+
+The fixture is compiled only for tests. Production images stay independent. The dependency-free journal order in `quill_intelligence/src/categories.rs` also drives sync collection indices. Reordering categories changes existing colour assignments and the legacy Lore fallback.

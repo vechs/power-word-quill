@@ -5040,7 +5040,7 @@ impl Desktop {
                     Section::Members => self.campaign_membership(*existing, cx),
                     Section::Local => form
                     .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Obsidian Vault")))
-                    .child(self.path_row(PathTarget::Vault, vault, cx))
+                    .child(self.path_row(settings::Folder::Vault, vault, cx))
                     .child(label(tr("Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.")).whitespace_normal())
                     .children(learning.as_ref().map(|draft| draft.form(cx))),
                     Section::Characters => form

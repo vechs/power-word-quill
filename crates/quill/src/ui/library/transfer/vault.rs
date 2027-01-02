@@ -20,6 +20,48 @@ impl Decision {
     }
 }
 
+// The preview is descriptive only. Save rebuilds the authorised plan and
+// checks the book generation rather than trusting a cached classification.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum Preview {
+    New,
+    Conflict,
+    Current,
+    Changes([bool; 2]),
+}
+
+impl Preview {
+    fn compare(page: &Page, batch: &[Page], route: Route, book: &Book) -> Self {
+        let plan = Plan::new(&page.item, route, book);
+        if let Some(previous) = plan.previous {
+            let differences = plan.differences();
+            if !differences.contains(&true) {
+                return Self::Current;
+            }
+            if book
+                .drafts
+                .iter()
+                .flatten()
+                .any(|draft| draft.id == previous.id)
+            {
+                return Self::Conflict;
+            }
+            return Self::Changes(differences);
+        }
+        if plan.ambiguous
+            || plan.same_title
+            || batch.iter().any(|other| {
+                other.index != page.index
+                    && plan::matching_titles(&other.item.title, &page.item.title)
+            })
+        {
+            Self::Conflict
+        } else {
+            Self::New
+        }
+    }
+}
+
 struct Page {
     index: usize,
     item: Material,
@@ -28,6 +70,7 @@ struct Page {
     mentions: usize,
     cover: Option<(usize, Arc<gpui::Image>)>,
     action: Decision,
+    preview: Preview,
 }
 
 impl Page {
@@ -42,6 +85,8 @@ impl Page {
 
 pub(super) struct Folder {
     index: Arc<Index>,
+    mapped: BTreeSet<usize>,
+    saved_only: bool,
     selected: BTreeSet<usize>,
     pages: Vec<Page>,
     current: usize,
@@ -51,9 +96,31 @@ pub(super) struct Folder {
 }
 
 impl Folder {
-    fn new(index: Index) -> Self {
+    fn saved_identities(route: Route, book: &Book) -> BTreeSet<String> {
+        let kind = match route.to {
+            Journal => Kind::Knowledge,
+            Notebook => Kind::Note,
+            _ => return BTreeSet::new(),
+        };
+        book.items
+            .iter()
+            .filter(|entry| entry.author.is_none() && entry.kind == kind)
+            .filter_map(
+                |entry| match (route.from, entry.transfer_origin.as_ref()?) {
+                    (Obsidian, TransferOrigin::Markdown(key))
+                    | (LegendKeeper, TransferOrigin::LegendKeeper(key)) => Some(key.clone()),
+                    // A World Anvil file needs the selected article's IDs as well.
+                    _ => None,
+                },
+            )
+            .collect()
+    }
+
+    fn new(index: Index, mapped: BTreeSet<usize>) -> Self {
         Self {
             index: Arc::new(index),
+            mapped,
+            saved_only: false,
             selected: BTreeSet::new(),
             pages: Vec::new(),
             current: 0,
@@ -61,6 +128,15 @@ impl Folder {
             page: 0,
             invalid: None,
         }
+    }
+
+    fn begin_review(&mut self, mut pages: Vec<Page>, route: Route, book: &Book) {
+        self.generation = book.generation();
+        for i in 0..pages.len() {
+            pages[i].preview = Preview::compare(&pages[i], &pages, route, book);
+        }
+        self.pages = pages;
+        self.current = 0;
     }
 
     pub(super) fn review_item(&self, generation: u64) -> Option<&Material> {
@@ -184,8 +260,19 @@ impl Desktop {
                 });
                 return;
             };
+            let Some(identities) = this.update(cx, |app, _| {
+                let state = &app.materials.transfer;
+                (app.active == campaign && state.pending == Some(token) && state.route == route)
+                    .then(|| Folder::saved_identities(route, &app.materials.book))
+            }).ok().flatten() else {
+                return;
+            };
             let result = runtime
-                .spawn_blocking(move || Index::scan(&root, route.from))
+                .spawn_blocking(move || {
+                    let index = Index::scan(&root, route.from)?;
+                    let mapped = index.mapped(&identities);
+                    Some((index, mapped))
+                })
                 .await
                 .ok()
                 .flatten();
@@ -195,8 +282,8 @@ impl Desktop {
                     return;
                 }
                 state.pending = None;
-                if let Some(index) = result {
-                    state.folder = Some(Folder::new(index));
+                if let Some((index, mapped)) = result {
+                    state.folder = Some(Folder::new(index, mapped));
                 } else {
                     app.error = Some(
                         tr("Choose a readable folder with matching files and at most 10,000 entries.")
@@ -243,9 +330,7 @@ impl Desktop {
                 folder.invalid = None;
                 match result {
                     Ok(pages) => {
-                        folder.generation = app.materials.book.generation();
-                        folder.pages = pages;
-                        folder.current = 0;
+                        folder.begin_review(pages, route, &app.materials.book);
                     }
                     Err(LoadError::File(index)) => folder.invalid = Some(index),
                     Err(LoadError::Selection) => {

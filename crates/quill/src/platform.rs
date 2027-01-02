@@ -105,9 +105,7 @@ impl Capture {
     }
 
     pub async fn start(_: CaptureSource) -> Result<Self> {
-        let result = media::native_helper()?
-            .arg("check")
-            .output()?;
+        let result = media::native_helper()?.arg("check").output()?;
         if !result.status.success() {
             let detail = String::from_utf8_lossy(&result.stderr);
             let message = if detail.trim().is_empty() {

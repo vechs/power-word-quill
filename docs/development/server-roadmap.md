@@ -21,9 +21,9 @@ Use the [desktop linking guide](../server/desktop.md), [reader guide](../server/
 | 11. Providers | Scope and revision comparisons, reviewed Foundry imports, event-driven browser refresh | A fresh authorised provider read remains necessary. Scene maps require manual review |
 | 12. Operations | Two-replica restart, concurrent update and revocation fixtures, bounded API requests | Exercise real deployment capacity, backups and regional failover separately |
 
-## Release checks for 0.6.7
+## Release checks
 
-Run the [workspace checks](testing.md), both browser hosts, the Android companion tests and the [server fixtures](../server/api.md) against the same revision. Use synthetic accounts and the previous schema for upgrade and recovery tests. Apply migrations 0050 through 0053 in order. Building the additional dialogue index can take time on large campaigns. Test that migration on a restored copy before upgrading a busy installation.
+Run the [workspace checks](testing.md), both browser hosts, the Android companion tests and the [server fixtures](../server/api.md) against the same revision. Use synthetic accounts and the previous schema for upgrade and recovery tests. Apply the full ordered migration set shipped with the candidate. Rehearse the upgrade against an isolated restored copy, check pending jobs and media receipts and verify the previous client can still recover authorised data.
 
 | Area | Verify | Boundary |
 | --- | --- | --- |
@@ -35,21 +35,31 @@ Run the [workspace checks](testing.md), both browser hosts, the Android companio
 | Intelligence | Ask about an older character, follow a citation and stage a proposed correction | Ranked text search uses English word stems. Editing requires the current transcript and a separate save |
 | Collaboration | Start a private GM session plan and open unread mentions beyond the first page | In-app alerts require a connection |
 
+### Companion scope and distribution
+
+The release workflow exercises the mobile Rust library on the Mac test runner. It covers Android reading, workspace changes and revocation alongside iOS foreground and late-response handling. Android permission checks run independently of signing. A passing host run does not measure device performance or authorise store distribution.
+
+| Target | Required before extending distribution |
+| --- | --- |
+| [Android companion](android.md) | Test on a disposable emulator and physical device. Switch accounts with a saved session, withdraw the grant, reconnect, and verify Back cannot restore it. Check foreground audio cancellation and a resumed correction against a changed revision. Record device memory and frame intervals separately from the synthetic reader benchmark. |
+| [iOS simulator](ios.md) | Verify foreground loss clears the session and stale callbacks cannot reopen dialogue. Keep distribution simulator-only pending a separate device, accessibility and signing review. |
+| [Browser](shared-ui.md#session-workflow-scorecard) | Exercise owner, editor and player journeys at phone and desktop widths. Check draft recovery, a revoked export and cancelled playback on the same build. |
+
 ## Server capability inventory
 
-The middle column describes working paths in the source tree. An installation running 0.6.4 needs a newer server build to use these changes. The public tour uses disposable sample data and has its own views. Desktop, Android and the WebAssembly session editor have separate interfaces.
+The middle column describes working paths in the source tree. Check the installation’s advertised capabilities before enabling a workflow. The public tour uses disposable sample data and has its own views. Desktop, Android and the WebAssembly session editor have separate interfaces.
 
 | Phase | Working in the server and signed-in browser | Further work |
 | --- | --- | --- |
 | 1. Campaigns and accounts | Optional open registration, multiple workspaces, campaign creation, Home, expiring guest invitations, password recovery, optional authenticators and player characters | Identity mapping and archival |
 | 2. Permissions | Workspace and campaign grants, author defaults, closest override, page exceptions and separate cloning rights | Explain effective access per reader across all clients and preview bulk audience changes |
 | 3. Shared documents | Personal and workspace libraries, campaign materials, linked promotion, version checks and ordered transcript citations | Rich content round trips across every client and conflict resolution for simultaneous edits |
-| 4. Notebook | Notes, handouts, discussions, reactions and confirmed secret visibility changes with shared eye icons | Unified inbox, moderation and offline discussion drafts |
-| 5. Knowledge | Journal, Board, Graph, Timeline, story dates, quest progress and reusable world entries | Maps, custom calendars and richer relationship editing |
+| 4. Notebook | Notes, handouts, discussions, reactions and confirmed secret visibility changes with shared eye icons | Cross-device draft recovery, moderation and offline discussion drafts |
+| 5. Knowledge | Journal, Board, Graph, Timeline, Atlas annotations, story dates, quest progress and reusable world entries | Portable custom calendar definitions and richer relationship editing |
 | 6. Sessions | Campaign search and saved queries, chapter and scene markers, assigned review flags, cascade preview and undo, text, Markdown, printable HTML, CSV, SRT and WebVTT exports | Full waveform editing and remaining desktop export formats |
-| 7. Intelligence | Rank permitted dialogue across sessions, review citations and stage edits | Multi-session reconciliation, model evaluation and broader Assistant and MCP support |
+| 7. Intelligence | Rank permitted dialogue across sessions, review citations and save linked private evidence after reconciliation | Live model evaluation and broader Assistant and MCP support |
 | 8. Foundry VTT | Review recorded public roll events, browse approved libraries and prepare GM wizard drafts | Linked identities and broader system coverage |
-| 9. Transfers | Review one Markdown, Obsidian Markdown or JSON file at a time and export permitted text | Bulk vault transfers, reusable mappings and live provider synchronisation |
+| 9. Transfers | Review one Markdown, Obsidian Markdown or JSON file at a time and export permitted text | Browser batch updates, renamed source matching and live provider synchronisation |
 | 10. Operations | Transactional changes, replica notifications, database migrations, indexed search and automated recovery checks | Regional deployment tests and repeatable end-to-end performance measurements |
 
 ### Checks for each phase

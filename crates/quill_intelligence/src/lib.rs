@@ -3,10 +3,12 @@
 #![deny(unsafe_code, missing_docs, missing_debug_implementations)]
 #![warn(clippy::missing_errors_doc, clippy::unwrap_used)]
 
+mod categories;
 mod claims;
 mod plan;
 pub mod review;
 
+pub use categories::CATEGORIES;
 pub use claims::{deduplicate, parse, Claim};
 pub use plan::{plan, synthesis, Batch};
 
@@ -76,19 +78,6 @@ pub fn unfence(text: &str) -> &str {
         .and_then(|s| s.strip_suffix("```"))
         .unwrap_or(trimmed)
 }
-
-/// The category names exposed by PWQ's journal.
-pub const CATEGORIES: [&str; 9] = [
-    "Session",
-    "Character",
-    "Monster",
-    "Lore",
-    "Location",
-    "Faction",
-    "Item",
-    "Quest",
-    "Event",
-];
 
 /// Control the size of a compact array of evidence without dropping any row
 /// between batches. The first single row may exceed the desktop's soft budget.

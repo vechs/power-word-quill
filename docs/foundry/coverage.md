@@ -22,6 +22,8 @@ Use **Configure relay → Check journal visibility** in the paired Foundry tab f
 
 The campaign owner has PWQ GM access automatically. Native devices must be linked to that campaign. Use the hybrid portal for source review, MCP credentials and sending a proposal to the active GM in Foundry.
 
+If the wizard disappears, reconnect to PWQ and check that you selected a linked campaign you still own. A Foundry GM role alone does not grant ownership. Desktop and Android show where to continue in the browser. A missing export destination still allows saving in PWQ. Check the configured provider and relay. For a paired destination, reconnect the active GM and verify the world before resending an unconfirmed request. No second pairing prompt is needed.
+
 The optional `PWQ_WIZARD_REQUIRE_PLAN` check runs on the server after role authorisation. The default is off. A plan denial is distinct from a hidden button. A saved draft needs no open world. Publication requires a matching system, a fresh review and approval by the active full GM in Foundry. Paired relays accept a single signed proposal. Legacy relays require the separate GM library credential. An ambiguous result requires checking the world before trying again.
 
 ## API coverage

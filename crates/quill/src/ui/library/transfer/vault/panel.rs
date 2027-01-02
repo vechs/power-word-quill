@@ -1,6 +1,6 @@
 use super::*;
 
-const PER_PAGE: usize = 40;
+const PER_PAGE: usize = MAX_SELECTION;
 
 impl Decision {
     fn label(self) -> &'static str {
@@ -10,6 +10,29 @@ impl Decision {
             Self::Update(_, _) => tr("Review update"),
             Self::Link(_) => tr("Link existing"),
         }
+    }
+}
+
+impl Preview {
+    fn label(self) -> &'static str {
+        match self {
+            Self::New => tr("New"),
+            Self::Current => tr("Current"),
+            Self::Conflict => tr("Conflict"),
+            Self::Changes(_) => tr("Changes"),
+        }
+    }
+
+    fn summary(batch: &[Page]) -> String {
+        let mut groups = BTreeMap::new();
+        for page in batch {
+            *groups.entry(page.preview.label()).or_insert(0) += 1;
+        }
+        let counts = groups
+            .into_iter()
+            .map(|(label, count)| format!("{label} {count}"))
+            .collect::<Vec<_>>();
+        format!("{}  ·  {}", tr("Preview"), counts.join("  ·  "))
     }
 }
 
@@ -78,6 +101,7 @@ impl Desktop {
             .notes
             .iter()
             .enumerate()
+            .filter(|(i, _)| !folder.saved_only || folder.mapped.contains(i))
             .filter(|(_, name)| query.is_empty() || name.to_lowercase().contains(query))
             .collect();
         let pages = matches.len().div_ceil(PER_PAGE).max(1);
@@ -108,6 +132,34 @@ impl Desktop {
             }
         }
         controls = controls.child(label(format!("{} / {pages}", page + 1)));
+        if folder.saved_only
+            && !matches.is_empty()
+            && folder.selected.is_empty()
+            && self.materials.transfer.pending.is_none()
+        {
+            let visible: BTreeSet<_> = matches
+                .iter()
+                .skip(page * PER_PAGE)
+                .take(PER_PAGE)
+                .map(|(i, _)| *i)
+                .collect();
+            controls = controls.child(
+                button("vault-select-page", tr("Select this page")).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        let state = &mut app.materials.transfer;
+                        if state.pending.is_none()
+                            && let Some(folder) = &mut state.folder
+                            && folder.saved_only
+                            && folder.selected.is_empty()
+                            && visible.is_subset(&folder.mapped)
+                        {
+                            folder.selected.clone_from(&visible);
+                            cx.notify();
+                        }
+                    },
+                )),
+            );
+        }
         if !folder.selected.is_empty() && self.materials.transfer.pending.is_none() {
             controls = controls.child(
                 transfer_button("vault-review", "chevron-right.svg", tr("Review"), true).on_click(
@@ -180,24 +232,65 @@ impl Desktop {
                         )),
                 )
             })
+            .when(!folder.mapped.is_empty(), |panel| {
+                let mut filters = row();
+                for (saved, text) in [(false, tr("All")), (true, tr("Saved copies"))] {
+                    let n = if saved {
+                        folder.mapped.len()
+                    } else {
+                        folder.index.notes.len()
+                    };
+                    filters = filters.child(
+                        choice(
+                            ("vault-filter", usize::from(saved)),
+                            format!("{text} · {n}"),
+                            folder.saved_only == saved,
+                        )
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if let Some(folder) = &mut app.materials.transfer.folder {
+                                folder.saved_only = saved;
+                                folder.page = 0;
+                                cx.notify();
+                            }
+                        })),
+                    );
+                }
+                panel.child(filters)
+            })
             .child(controls)
             .child(list)
     }
 
     fn vault_pages(&self, folder: &Folder, cx: &Context<Self>) -> Div {
         let state = &self.materials.transfer;
+        if folder.generation != self.materials.book.generation() {
+            return transfer_panel().child(tr(
+                "Could not save these changes. Check the notebook and review the selection again.",
+            ));
+        }
         let page = &folder.pages[folder.current];
         let plan = Plan::new(&page.item, state.route, &self.materials.book);
-        let duplicate = folder.pages.iter().any(|other| {
-            other.index != page.index && plan::matching_titles(&other.item.title, &page.item.title)
-        });
         let entries = div()
             .id("vault-page-list")
             .max_h(px(220.))
             .overflow_y_scroll()
             .children(folder.pages.iter().enumerate().map(|(i, p)| {
                 let mut title = format!("{}  ·  {}", p.action.label(), folder.index.notes[p.index]);
-                if let Decision::Update(_, take) = p.action {
+                let preview = p.preview;
+                let fields = match (p.action, preview) {
+                    (Decision::Update(_, take), _) => Some(take),
+                    (Decision::Skip, status) => {
+                        title.push_str("  ·  ");
+                        title.push_str(status.label());
+                        if let Preview::Changes(fields) = status {
+                            Some(fields)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(take) = fields {
                     for (selected, field) in take.into_iter().zip([tr("Title"), tr("Text")]) {
                         if selected {
                             title.push_str(" · ");
@@ -255,7 +348,10 @@ impl Desktop {
                     "Link existing lets new notes point to the saved copy without changing it.",
                 ));
             }
-            if plan.changed() {
+            if page.preview == Preview::Conflict {
+                current =
+                    current.child(tr("Finish the current notebook or knowledge draft first."));
+            } else if plan.changed() {
                 let take = match page.action {
                     Decision::Update(id, take) if id == previous.id => take,
                     _ => [false; 2],
@@ -264,7 +360,7 @@ impl Desktop {
             } else {
                 current = current.child(tr("Already copied with the same title and body."));
             }
-        } else if plan.ambiguous || plan.same_title || duplicate {
+        } else if page.preview == Preview::Conflict {
             current = current.child(tr("Possible duplicates. Only a new copy is available."));
         }
         current = current.child(row().children(choices.into_iter().enumerate().map(
@@ -364,6 +460,7 @@ impl Desktop {
             } else {
                 tr("Review each file. Only the title and body are imported. New copies are unverified.")
             })
+            .child(label(Preview::summary(&folder.pages)))
             .child(entries)
             .child(current)
             .child(save)

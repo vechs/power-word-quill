@@ -960,6 +960,13 @@ fn markdown_heading(body: &str) -> Option<(&str, &str)> {
     (!title.is_empty() && !text.trim().is_empty()).then_some((title, text))
 }
 
+// Same identity for a single file and a folder review. Only callers with a
+// canonical, selected path may compute this. Never trust frontmatter IDs.
+pub(super) fn markdown_identity(path: &Path) -> Option<String> {
+    path.to_str()
+        .map(|name| quill_sync::digest(name.as_bytes()))
+}
+
 pub(super) fn parse_markdown(path: &Path, file: std::fs::File, kind: Kind) -> Option<Material> {
     const LIMIT: u64 = 1024 * 1024;
     let mut raw = String::new();
@@ -974,9 +981,7 @@ pub(super) fn parse_markdown(path: &Path, file: std::fs::File, kind: Kind) -> Op
         return None;
     }
     let mut item = Material::new(kind, title.into(), text.trim_end().into());
-    item.transfer_origin = path
-        .to_str()
-        .map(|name| TransferOrigin::Markdown(quill_sync::digest(name.as_bytes())));
+    item.transfer_origin = markdown_identity(path).map(TransferOrigin::Markdown);
     // Recognise Curate folders without retaining a path or scanning the vault.
     if kind == Kind::Knowledge
         && let Some(folder) = path

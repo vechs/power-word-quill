@@ -642,6 +642,21 @@ impl Desktop {
         if !self.world.wizard.as_ref().is_some_and(|e| e.valid(self)) {
             self.leave_wizard();
             let available = self.wizard_available();
+            let access = match self.active {
+                None => quill_design::navigation::WizardAccess::Select,
+                Some(id) => {
+                    let link = self.server.material_link(
+                        &self.settings.root,
+                        id,
+                        self.wizard_selection(id),
+                    );
+                    quill_design::navigation::WizardAccess::check(
+                        link.is_some(),
+                        true,
+                        link.is_some_and(|(_, workspace, _)| workspace.designer_role(id).is_some()),
+                    )
+                }
+            };
             return div()
                 .p_5()
                 .flex()
@@ -649,7 +664,7 @@ impl Desktop {
                 .gap_3()
                 .items_start()
                 .child(heading(tr("Campaign wizard")))
-                .child(label(tr("Campaign access changed. Reopen the wizard.")))
+                .child(label(tr(access.guidance())).whitespace_normal())
                 .when(available, |panel| {
                     panel.child(
                         button("wizard-reopen", tr("Reopen wizard")).on_click(cx.listener(

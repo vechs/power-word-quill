@@ -9,36 +9,13 @@ where
     Option::<String>::deserialize(d).map(|s| Some(s.unwrap_or_default()))
 }
 
-// Match the private journal's Gregorian YYYY-MM-DD format. The server image
-// builds from this crate alone and does not depend on desktop libraries.
+// Compile the same dependency-free date rules as the clients. Never accept
+// a local fantasy epoch as a Gregorian date in an upload or shared view.
+#[path = "../../../quill_sync/src/knowledge/date.rs"]
+mod calendar;
+
 pub(crate) fn date(value: &str) -> bool {
-    let b = value.as_bytes();
-    if b.len() != 10
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || !b
-            .iter()
-            .enumerate()
-            .all(|(i, c)| matches!(i, 4 | 7) || c.is_ascii_digit())
-    {
-        return false;
-    }
-    let (Ok(year), Ok(month), Ok(day)) = (
-        value[..4].parse::<u16>(),
-        value[5..7].parse::<u8>(),
-        value[8..].parse::<u8>(),
-    ) else {
-        return false;
-    };
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let last = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => 0,
-    };
-    year != 0 && (1..=last).contains(&day)
+    calendar::valid_server_range(Some(value), None)
 }
 
 pub(super) async fn prepare(
@@ -78,9 +55,7 @@ pub(super) async fn prepare(
         .as_deref()
         .or_else(|| previous["event_end"].as_str())
         .filter(|s| !s.is_empty());
-    if start.is_some_and(|s| !date(s))
-        || end.is_some_and(|e| !date(e) || start.is_none_or(|s| e < s))
-    {
+    if !calendar::valid_server_range(start, end) {
         return Err(INVALID);
     }
     if let Some(s) = start {

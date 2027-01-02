@@ -228,8 +228,14 @@ impl App {
         )
     }
     pub(super) fn go(&mut self, tab: &str) {
-        if tab == "Wizard" && (!self.wizard_available() || self.tab == tab) {
-            return;
+        if tab == "Wizard" {
+            if !self.wizard_available() {
+                self.notice = self.wizard_access().guidance().into();
+                return;
+            }
+            if self.tab == tab {
+                return;
+            }
         }
         let previous = self.current_route();
         if self.tab == "Wizard" {

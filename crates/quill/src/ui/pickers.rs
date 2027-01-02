@@ -1,16 +1,14 @@
 //! One window-level menu for every picker. Opening a list never reflows the transcript
 //! or a dialog. Build choices only on open, not once per visible transcript entry.
-use super::exports::CopyTarget;
+mod export;
 use super::*;
+use export::{ExportPage, export_choices};
 use gpui::{
     Anchor, Bounds, Pixels, ScrollStrategy, UniformListScrollHandle, anchored, canvas, point,
     uniform_list,
 };
 use quill_core::assistant::PROVIDERS;
-use store::exports::{
-    Format,
-    reviewed::{Audience, CopyFormat},
-};
+use store::exports::Format;
 
 const ROW_HEIGHT: f32 = 26.;
 const VISIBLE_ROWS: usize = 10;
@@ -70,64 +68,6 @@ impl Choice {
     pub(super) fn current(mut self, current: bool) -> Self {
         self.current = current;
         self
-    }
-}
-
-fn reviewed_choice(audience: Audience, target: CopyTarget) -> Choice {
-    Choice {
-        separator: audience == Audience::Players,
-        ..Choice::new(audience.label(), move |app, _, cx| {
-            app.review_copy(audience, target, cx)
-        })
-    }
-}
-
-fn export_choices(menu: &Menu) -> Vec<Choice> {
-    match menu {
-        Menu::Export => {
-            let mut file = Choice::submenu("Export to File", &Menu::ExportFile);
-            file.separator = true;
-            vec![
-                Choice::submenu("Open in Browser", &Menu::OpenBrowser),
-                Choice::export(tr("Export to ZIP"), Format::Zip),
-                file,
-                Choice::submenu("Export to Subtitle", &Menu::ExportSubtitle),
-                Choice::submenu("Export Audio", &Menu::ExportAudio),
-            ]
-        }
-        Menu::OpenBrowser | Menu::ExportLan => {
-            let mut choices = Vec::new();
-            let lan = *menu == Menu::ExportLan;
-            for (title, audio) in [("Transcript only", false), ("Transcript with audio", true)] {
-                choices.push(Choice::new(tr(title), move |v, _, cx| {
-                    v.share_web(lan, audio, cx)
-                }));
-            }
-            for audience in [Audience::Players, Audience::Public] {
-                choices.push(reviewed_choice(audience, CopyTarget::Browser { lan }));
-            }
-            if !lan {
-                choices.push(Choice::submenu("Local network", &Menu::ExportLan));
-            }
-            choices
-        }
-        Menu::ExportFile => vec![
-            Choice::export(tr("Markdown (.md)"), Format::Markdown),
-            Choice::export(tr("Plain text (.txt)"), Format::Text),
-            Choice::export(tr("CSV (.csv)"), Format::Csv),
-            Choice::export(tr("PDF (.pdf)"), Format::Pdf),
-            Choice::export(tr("HTML transcript"), Format::Html(false)),
-            Choice::export(tr("HTML transcript with audio"), Format::Html(true)),
-            reviewed_choice(Audience::Players, CopyTarget::File(CopyFormat::Text)),
-            reviewed_choice(Audience::Public, CopyTarget::File(CopyFormat::Text)),
-        ],
-        Menu::ExportSubtitle => vec![
-            Choice::export(tr("SRT (.srt)"), Format::Srt),
-            Choice::export(tr("WebVTT (.vtt)"), Format::WebVtt),
-            reviewed_choice(Audience::Players, CopyTarget::File(CopyFormat::Srt)),
-            reviewed_choice(Audience::Public, CopyTarget::File(CopyFormat::Srt)),
-        ],
-        _ => unreachable!("not a static export menu"),
     }
 }
 
@@ -488,10 +428,15 @@ impl Desktop {
         else {
             return;
         };
-        if let Pick::Submenu(next) = picker.choices[index].pick {
-            self.switch_submenu(Some((next, index)), window, cx);
-            return;
-        }
+        let choice = picker.choices.swap_remove(index);
+        let invoke: Callback = match choice.pick {
+            Pick::Submenu(next) => {
+                self.switch_submenu(Some((next, index)), window, cx);
+                return;
+            }
+            Pick::Run(callback) => callback,
+            Pick::Export(format) => Box::new(move |app, _, cx| app.export(format, cx)),
+        };
         // A committed speaker or actor choice ends interaction with the button. Restore
         // passive focus so Space controls playback. Escape and Tab still use
         // the opener, and a modal keeps focus inside its own keyboard scope.
@@ -506,10 +451,7 @@ impl Desktop {
             Menu::EditActor | Menu::EditTag => picker.restore = self.dialog_scope.start.clone(),
             _ => {}
         }
-        let Some(mut picker) = self.close_picker(window, cx) else {
-            return;
-        };
-        let choice = picker.choices.swap_remove(index);
+        self.close_picker(window, cx);
         if bin {
             match choice.remove {
                 Some(Remove::Server(url)) => self.remove_destination(&url, cx),
@@ -520,11 +462,7 @@ impl Desktop {
                 None => {}
             }
         } else {
-            match choice.pick {
-                Pick::Run(callback) => callback(self, window, cx),
-                Pick::Export(format) => self.export(format, cx),
-                Pick::Submenu(_) => unreachable!("handled before closing the picker"),
-            }
+            invoke(self, window, cx);
         }
     }
 
@@ -1338,11 +1276,14 @@ impl Desktop {
                     }));
                 }
             }
-            Menu::Export
-            | Menu::ExportFile
-            | Menu::ExportSubtitle
-            | Menu::OpenBrowser
-            | Menu::ExportLan => return export_choices(menu),
+            Menu::Export => return export_choices(ExportPage::Root),
+            Menu::ExportFile => return export_choices(ExportPage::File),
+            Menu::ExportSubtitle => return export_choices(ExportPage::Subtitle),
+            Menu::OpenBrowser | Menu::ExportLan => {
+                return export_choices(ExportPage::Browser {
+                    lan: *menu == Menu::ExportLan,
+                });
+            }
             Menu::Listen => choices.extend(self.listen_choices()),
             Menu::ExportSpeakerTrack => choices.extend(self.speaker_file_choices()),
             Menu::ExportAudio => {
@@ -1803,7 +1744,7 @@ mod tests {
 
     #[test]
     fn export_pins_browser_and_zip_before_the_three_export_groups() {
-        let choices = export_choices(&Menu::Export);
+        let choices = export_choices(ExportPage::Root);
         assert_eq!(choices.len(), 5);
         assert!(matches!(choices[0].pick, Pick::Submenu(Menu::OpenBrowser)));
         assert!(matches!(choices[1].pick, Pick::Export(Format::Zip)));
@@ -1822,7 +1763,7 @@ mod tests {
     fn export_groups_keep_both_html_audio_choices_and_both_subtitle_formats() {
         for (menu, formats) in [
             (
-                Menu::ExportFile,
+                ExportPage::File,
                 &[
                     Format::Markdown,
                     Format::Text,
@@ -1832,9 +1773,9 @@ mod tests {
                     Format::Html(true),
                 ][..],
             ),
-            (Menu::ExportSubtitle, &[Format::Srt, Format::WebVtt][..]),
+            (ExportPage::Subtitle, &[Format::Srt, Format::WebVtt][..]),
         ] {
-            let choices = export_choices(&menu);
+            let choices = export_choices(menu);
             assert_eq!(choices.len(), formats.len() + 2);
             assert!(choices[formats.len()].separator);
             assert!(
@@ -1851,10 +1792,13 @@ mod tests {
     #[test]
     fn clicking_a_submenu_keeps_keyboard_focus_when_the_clicked_row_disappears() {
         let mut checked_disappearing_row = false;
-        for mut menu in [Menu::Export, Menu::OpenBrowser] {
+        for (mut menu, page) in [
+            (Menu::Export, ExportPage::Root),
+            (Menu::OpenBrowser, ExportPage::Browser { lan: false }),
+        ] {
             let parent = menu.clone();
             let mut parents = Vec::new();
-            let root = export_choices(&menu);
+            let root = export_choices(page);
             for (index, choice) in root.iter().enumerate() {
                 let Pick::Submenu(child) = choice.pick else {
                     continue;
@@ -1869,7 +1813,7 @@ mod tests {
                 assert_eq!(cursor.index, 0);
                 assert!(&menu == child);
                 if menu == Menu::ExportLan {
-                    assert!(index >= export_choices(&menu).len());
+                    assert!(index >= export_choices(ExportPage::Browser { lan: true }).len());
                     checked_disappearing_row = true;
                 }
                 let cursor = change_level(&mut menu, &mut parents, None, || {}).expect("go back");
@@ -1883,8 +1827,8 @@ mod tests {
 
     #[test]
     fn local_network_submenu_restores_each_parent_in_order() {
-        let browser = export_choices(&Menu::OpenBrowser);
-        let lan = export_choices(&Menu::ExportLan);
+        let browser = export_choices(ExportPage::Browser { lan: false });
+        let lan = export_choices(ExportPage::Browser { lan: true });
         assert_eq!(browser.len(), 5);
         assert_eq!(lan.len(), 4);
         for menu in [&browser, &lan] {

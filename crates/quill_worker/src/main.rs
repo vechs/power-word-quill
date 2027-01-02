@@ -73,6 +73,9 @@ fn read_limited(reader: impl Read) -> Result<String> {
     if text.len() > LIMIT {
         return Err("Worker result too large".into());
     }
+    if text.contains('\0') {
+        return Err("Invalid worker result".into());
+    }
     Ok(text)
 }
 async fn command(mut cmd: Command) -> Result<()> {
@@ -417,7 +420,8 @@ mod tests {
         }
     }
     #[test]
-    fn oversized_output_is_never_submitted() {
+    fn unusable_output_is_never_submitted() {
+        assert!(read_limited("Story\0fragment".as_bytes()).is_err());
         assert!(read_limited(std::io::repeat(65)).is_err());
     }
 }

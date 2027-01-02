@@ -29,29 +29,14 @@ fn native(node: &mut Node, artwork: bool) {
     } else if node.has("row") && !node.has("wizard-filter-head") {
         node.class = "row".into();
     }
-    if node.has("wizard-destination") {
-        *node = caption(
-            "small",
-            "Save your creations here. A Foundry connection is optional.",
-        );
-        return;
-    }
-    if node.action == "a:wizard-review" {
-        *node = caption(
-            "small",
-            "Open Campaign wizard in the browser to send this entry for GM approval.",
-        );
-        return;
-    }
-    if node.action == "a:wizard-sources" {
-        *node = caption(
-            "small",
-            "Review cited sources in the browser Campaign wizard before copying this entry.",
-        );
-        return;
-    }
-    node.children
-        .retain(|n| !matches!(n.action.as_str(), "a:wizard-mcp" | "close"));
+    // Never replace the shared readiness reason with a generic handoff
+    // or expose a disabled browser operation as a native shortcut.
+    node.children.retain(|n| {
+        !matches!(
+            n.action.as_str(),
+            "a:wizard-mcp" | "a:wizard-sources" | "a:wizard-review" | "close"
+        )
+    });
     for child in &mut node.children {
         native(child, artwork);
     }
@@ -117,7 +102,7 @@ impl NativeWizard {
         let mut root = if self.active() {
             // Native headers extract this node from the panel. The browser
             // inserts it in wizard_workspace instead.
-            let mut panel = self.0.wizard_panel();
+            let mut panel = self.0.wizard_panel_for(true);
             if let Some(badge) = self.0.wizard_system_badge() {
                 panel.children.insert(0, badge);
             }
@@ -280,6 +265,7 @@ mod tests {
                 }),
             );
             assert!(!format!("{:?}", w.view()).contains("Use HTTPS"));
+            assert!(format!("{:?}", w.view()).contains("browser for MCP access"));
             w.activate("a:wizard-view:0");
             let view = w.view();
             assert_eq!(
@@ -289,6 +275,10 @@ mod tests {
             assert_eq!(
                 format!("{view:?}").contains("Items → PWQ Exports"),
                 provider == "foundry"
+            );
+            assert_eq!(
+                format!("{view:?}").contains("No review destination"),
+                provider != "foundry"
             );
             assert!(!available(&view, "a:wizard-review"));
             w.activate("a:wizard-review");

@@ -210,6 +210,30 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn speech_wire_contract() {
+        let case: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/server/fixtures/speech-wire.json"
+        ))
+        .expect("synthetic decoder and completion");
+        let upload = serde_json::from_value(case["upload"].clone()).expect("upload");
+        let window = serde_json::from_value(case["window"].clone()).expect("window");
+        let expected = &case["completion"];
+        let text = expected["result"].as_str().expect("decoder text");
+        let dir = tempfile::tempdir().expect("isolated output");
+        let decoder = dir.path().join("decoder.json");
+        let turns = dir.path().join("turns.json");
+        std::fs::write(&decoder, case["decoder"].to_string()).expect("decoder");
+        std::fs::write(&turns, case["turns"].to_string()).expect("turns");
+        let mut detail = read(&decoder, upload, text).expect("decoder output");
+        detail.attribute(&turns).expect("speaker labels");
+        let body = Completion::new(text.to_owned(), detail.rebase(Some(window)))
+            .body(8 * 1024 * 1024)
+            .expect("completion");
+        let wire: serde_json::Value = serde_json::from_slice(&body).expect("wire JSON");
+        assert_eq!(&wire, expected);
+    }
+
     fn sample() -> Output {
         serde_json::from_value(json!({
             "params":{"model":"/private/model.bin"},

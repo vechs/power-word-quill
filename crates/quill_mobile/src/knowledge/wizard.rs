@@ -472,7 +472,17 @@ impl Reader {
                 .expect("open wizard")
                 .poll(&self.state)
         } else {
-            Err("Wizard access ended. Reopen it to verify your campaign.")
+            let connected = self.remote
+                && self.state.paired
+                && self.state.status == Status::Connected
+                && !self.state.account_id.is_empty()
+                && !self.state.campaign_paused(&self.state.shared.campaign);
+            Err(quill_design::navigation::WizardAccess::check(
+                connected,
+                self.campaign.as_ref() == Some(&self.state.shared.campaign),
+                can_design(&self.state.shared.role),
+            )
+            .guidance())
         };
         match outcome {
             Ok(changed) => changed,

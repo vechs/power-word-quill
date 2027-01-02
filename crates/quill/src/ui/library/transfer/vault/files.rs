@@ -145,6 +145,23 @@ impl Index {
         })
     }
 
+    // Snapshot only a selection hint. Opening a note still requires the
+    // normal explicit file selection, path checks and fresh destination plan.
+    pub(super) fn mapped(&self, identities: &BTreeSet<String>) -> BTreeSet<usize> {
+        if identities.is_empty() {
+            return BTreeSet::new();
+        }
+        self.notes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, name)| {
+                let path = self.root.join(name.split('/').collect::<PathBuf>());
+                let identity = sources::markdown_identity(&path)?;
+                identities.contains(&identity).then_some(index)
+            })
+            .collect()
+    }
+
     fn open(&self, name: &str) -> Option<(PathBuf, fs::File)> {
         let mut path = self.root.clone();
         for component in name.split('/') {
@@ -322,6 +339,7 @@ impl Index {
                 mentions: 0,
                 cover: None,
                 action: Decision::Skip,
+                preview: Preview::New,
             };
             if self.source == Obsidian {
                 self.references(&mut page, files);
