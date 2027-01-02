@@ -386,3 +386,144 @@ impl Controls {
         panel
     }
 }
+
+/// A device-local request. Hosts resolve the selection again before writing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LibraryAction {
+    /// Install or update an exact offer.
+    Install,
+    /// Suspend or restore its pages.
+    Enable(bool),
+    /// Ask before deleting settings.
+    Confirm,
+    /// Keep the installed package.
+    Cancel,
+    /// Remove this package and its local settings.
+    Remove,
+    /// Present one of the current enabled pages.
+    Open(Page),
+}
+
+/// Shared native card with inert content supplied by the device.
+pub struct LibraryCard<'a> {
+    /// Index within this rendering.
+    pub index: usize,
+    /// Publisher and local installation state.
+    pub entry: &'a quill_design::plugins::Entry,
+    /// Pages currently available to open.
+    pub pages: &'a [Page],
+    /// Replace ordinary controls with a removal prompt.
+    pub confirming: bool,
+}
+
+impl Controls {
+    /// Never use names supplied by a package as action IDs or trust indicators.
+    pub fn library_card(
+        self,
+        card: LibraryCard<'_>,
+        tr: fn(&'static str) -> &'static str,
+        action: impl Fn(LibraryAction, &mut gpui::Window, &mut gpui::App) + 'static,
+    ) -> Div {
+        let action = std::rc::Rc::new(action);
+        let entry = card.entry;
+        let index = card.index;
+        let button = |name, text, request: LibraryAction| {
+            let action = std::rc::Rc::clone(&action);
+            let control = if request == LibraryAction::Install {
+                self.action((name, index), tr(text), Glyph::Add.path())
+            } else {
+                self.button((name, index), tr(text))
+            };
+            control
+                .flex()
+                .items_center()
+                .when(cfg!(target_os = "android"), |d| d.min_h(px(metrics::TOUCH)))
+                .aria_label(format!("{} · {}", tr(text), entry.name))
+                .on_click(move |_, w, cx| action(request.clone(), w, cx))
+        };
+        let row = div().flex().items_center().flex_wrap().gap_2();
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .min_w_0()
+            .p_3()
+            .border_1()
+            .border_color(rgb(self.palette.border))
+            .rounded_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .whitespace_normal()
+                            .child(entry.name.clone()),
+                    )
+                    .child(
+                        self.caption(tr(if entry.official {
+                            "Official"
+                        } else {
+                            "Community"
+                        }))
+                        .text_color(rgb(self.palette.accent)),
+                    ),
+            )
+            .child(
+                self.caption(format!(
+                    "{} · {}",
+                    entry.publisher,
+                    entry.installed.as_ref().unwrap_or(&entry.version)
+                ))
+                .whitespace_normal(),
+            );
+        if card.confirming {
+            return body
+                .child(tr("Remove this plugin and its settings from this device?"))
+                .child(
+                    row.child(button("plugin-keep", "Cancel", LibraryAction::Cancel))
+                        .child(button("plugin-delete", "Remove", LibraryAction::Remove)),
+                );
+        }
+        let body = body.child(div().whitespace_normal().child(entry.description.clone()));
+        let Some(_) = &entry.installed else {
+            return body.child(row.child(button(
+                "plugin-install",
+                "Install",
+                LibraryAction::Install,
+            )));
+        };
+        let row = row
+            .when(entry.update_available, |r| {
+                r.child(button("plugin-update", "Update", LibraryAction::Install))
+            })
+            .child(button(
+                "plugin-switch",
+                if entry.enabled { "Disable" } else { "Enable" },
+                LibraryAction::Enable(!entry.enabled),
+            ))
+            .child(button("plugin-remove", "Remove", LibraryAction::Confirm));
+        body.children(card.pages.iter().enumerate().map(|(i, page)| {
+            let request = LibraryAction::Open(page.clone());
+            let action = std::rc::Rc::clone(&action);
+            self.control(SharedString::from(format!("plugin-launch-{index}-{i}")))
+                .flex()
+                .items_center()
+                .gap_2()
+                .when(cfg!(target_os = "android"), |d| d.min_h(px(metrics::TOUCH)))
+                .aria_label(format!("{} · {}", tr("Open"), page.title))
+                .child(self.glyph(page.icon.path(), metrics::ICON, self.palette.accent))
+                .child(
+                    div()
+                        .flex_1()
+                        .whitespace_normal()
+                        .child(page.link_title().to_owned()),
+                )
+                .on_click(move |_, w, cx| action(request.clone(), w, cx))
+        }))
+        .child(row)
+    }
+}

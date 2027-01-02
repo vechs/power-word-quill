@@ -4,7 +4,7 @@
 mod knowledge;
 pub mod neighbourhood;
 #[cfg(feature = "kit")]
-mod plugins;
+pub mod plugins;
 mod swatch;
 pub use neighbourhood::neighbourhood;
 #[cfg(feature = "kit")]
