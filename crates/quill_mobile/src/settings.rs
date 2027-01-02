@@ -117,7 +117,9 @@ impl Reader {
     }
 
     pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
-        if let Some(form) = self.plugin_form(cx) {
+        if self.server_presentation() != Some(quill_design::plugins::Presentation::Modal)
+            && let Some(form) = self.plugin_form(cx)
+        {
             return form;
         }
         let p = self.display();

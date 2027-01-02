@@ -31,6 +31,7 @@ pub(super) struct Appearance {
     connected: bool,
     failed: bool,
     plugin: Option<plugins::Editor>,
+    shortcut: Option<(quill_design::plugins::Slot, String)>,
 }
 
 pub(super) enum Edit {
@@ -68,6 +69,7 @@ impl Appearance {
             connected: false,
             failed: false,
             plugin: None,
+            shortcut: None,
         }
     }
 
@@ -158,14 +160,18 @@ impl Reader {
         let connection_changed = self.appearance.connected != connected;
         self.appearance.connected = connected;
         if !connected {
-            self.appearance.plugin = None;
+            self.close_plugin();
         }
         let plan_changed = self
             .appearance
             .plugin
             .as_mut()
             .is_some_and(plugins::Editor::poll_usage);
-        self.appearance.poll() || plan_changed || changed || connection_changed
+        let updated = self.appearance.poll();
+        if updated && let Some((slot, path)) = self.appearance.shortcut.take() {
+            self.open_server_shortcut(slot, &path);
+        }
+        updated || plan_changed || changed || connection_changed
     }
 
     pub(super) fn refresh_appearance(&mut self) {

@@ -660,7 +660,7 @@ impl Render for Reader {
                                             .min_w_0()
                                             .gap_2()
                                             .pt_3()
-                                            .when(!self.device_plugins.full_page(), |d| {
+                                            .when(!self.device_plugins.full_page() && self.server_presentation()!=Some(quill_design::plugins::Presentation::Workspace), |d| {
                                                 d.child(
                                                     title(self.page.title())
                                                         .id("reader-title")

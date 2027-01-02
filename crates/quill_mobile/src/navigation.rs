@@ -609,6 +609,17 @@ impl Reader {
                 .when(active, |d| {
                     d.bg(rgb(colours().accent)).text_color(rgb(colours().paper))
                 })
+                .when(page == Page::Plugins, |d| {
+                    d.gap_2().child(Controls::new(colours(), 1.).glyph(
+                        Glyph::Book.path(),
+                        18.,
+                        if active {
+                            colours().paper
+                        } else {
+                            colours().accent
+                        },
+                    ))
+                })
                 .when_some(destination, |v, destination| {
                     v.gap_2().child(Controls::new(colours(), 1.).glyph(
                         destination.icon().path(),

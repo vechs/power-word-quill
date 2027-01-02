@@ -69,8 +69,7 @@ impl Editor {
 impl Reader {
     fn plugin_online(&self) -> bool {
         let a = &self.appearance;
-        self.page == Page::Settings
-            && a.pending.is_none()
+        a.pending.is_none()
             && a.connected
             && !a.scope.is_empty()
             && self.account_client().is_some_and(|client| {
@@ -98,13 +97,31 @@ impl Reader {
     }
 
     fn authorised_pages(&self) -> Vec<PluginPage> {
+        if self.page != Page::Settings {
+            return Vec::new();
+        }
+        let Some(base) = &self.appearance.base else {
+            return Vec::new();
+        };
+        let mut pages = self.online_account_pages();
+        if self.plugin_online() && self.plugin_workspace().is_some() && self.state.catalog.is_some()
+        {
+            pages.extend(workspace_pages(base.plugins()));
+            if self.plugin_campaign().is_some() {
+                pages.extend(campaign_pages(base.plugins()));
+            }
+        }
+        pages
+    }
+
+    fn online_account_pages(&self) -> Vec<PluginPage> {
         let Some(base) = &self.appearance.base else {
             return Vec::new();
         };
         if !self.plugin_online() {
             return Vec::new();
         }
-        let mut pages = plan_page(
+        plan_page(
             base.plugins(),
             base.plan_url(&self.appearance.scope).is_some(),
         )
@@ -114,14 +131,7 @@ impl Reader {
                 .into_iter()
                 .filter(|page| !page.is_plan()),
         )
-        .collect::<Vec<_>>();
-        if self.plugin_workspace().is_some() && self.state.catalog.is_some() {
-            pages.extend(workspace_pages(base.plugins()));
-            if self.plugin_campaign().is_some() {
-                pages.extend(campaign_pages(base.plugins()));
-            }
-        }
-        pages
+        .collect()
     }
 
     fn plugin_scope_panel(&self, editor: &Editor, cx: &Context<Self>) -> Option<Div> {
@@ -202,18 +212,7 @@ impl Reader {
                             && r.appearance.plugin.is_none()
                             && r.authorised_pages().contains(&page)
                         {
-                            let mut editor = Editor::open(page.clone());
-                            if r.appearance
-                                .base
-                                .as_ref()
-                                .is_some_and(|b| campaign_pages(b.plugins()).contains(&page))
-                            {
-                                editor.campaign = r.campaign.clone();
-                            }
-                            r.appearance.plugin = Some(editor);
-                            if page.is_plan() {
-                                r.load_usage();
-                            }
+                            r.activate_server_page(&page);
                             cx.notify();
                         }
                     }))
@@ -221,7 +220,42 @@ impl Reader {
             .collect()
     }
 
+    fn activate_server_page(&mut self, page: &PluginPage) {
+        let mut editor = Editor::open(page.clone());
+        if self
+            .appearance
+            .base
+            .as_ref()
+            .is_some_and(|b| campaign_pages(b.plugins()).contains(page))
+        {
+            editor.campaign = self.campaign.clone();
+        }
+        self.appearance.plugin = Some(editor);
+        if page.is_plan() {
+            self.load_usage();
+        }
+    }
+
+    pub(super) fn open_server_shortcut(&mut self, slot: quill_design::plugins::Slot, path: &str) {
+        if self.page == Page::Settings
+            && let Some(page) = self
+                .online_account_pages()
+                .into_iter()
+                .find(|p| p.path() == path && p.contributes(slot))
+        {
+            self.activate_server_page(&page);
+        }
+    }
+
+    pub(crate) fn server_presentation(&self) -> Option<quill_design::plugins::Presentation> {
+        let page = &self.appearance.plugin.as_ref()?.page;
+        self.authorised_pages()
+            .contains(page)
+            .then_some(page.presentation)
+    }
+
     pub(crate) fn close_plugin(&mut self) -> bool {
+        self.appearance.shortcut = None;
         self.appearance.plugin.take().is_some()
     }
 
@@ -252,6 +286,7 @@ impl Reader {
             && let Some(client) = self.account_client()
             && let Some(editor) = &self.appearance.plugin
             && editor.pending.is_none()
+            && self.authorised_pages().contains(&editor.page)
             && let Some(body) = editor.page.submission(&editor.values)
         {
             self.appearance.pending =

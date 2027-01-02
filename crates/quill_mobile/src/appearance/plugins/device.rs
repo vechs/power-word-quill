@@ -95,10 +95,17 @@ impl Reader {
         self.device_plugins
             .pages
             .iter()
-            .filter(|page| page.contributes(slot))
+            .cloned()
+            .map(|p| (None, p))
+            .chain(
+                self.online_account_pages()
+                    .into_iter()
+                    .map(|p| (Some(self.appearance.scope.clone()), p)),
+            )
+            .filter(|(_, page)| page.contributes(slot))
             .enumerate()
-            .map(|(i, page)| {
-                let target = page.clone();
+            .map(|(i, (scope, page))| {
+                let path = page.path();
                 controls
                     .control((
                         match slot {
@@ -122,7 +129,27 @@ impl Reader {
                             .child(page.link_title().to_owned()),
                     )
                     .on_click(cx.listener(move |r, _, _, cx| {
-                        r.open_device_plugin(target.clone());
+                        if let Some(scope) = &scope {
+                            if r.appearance.scope != *scope || !r.plugin_online() {
+                                return;
+                            }
+                            r.goto(Page::Settings);
+                            if r.page != Page::Settings {
+                                return;
+                            }
+                            r.refresh_appearance();
+                            if r.appearance.pending.is_some() {
+                                r.appearance.shortcut = Some((slot, path.clone()));
+                            }
+                        } else if let Some(p) = r
+                            .device_plugins
+                            .pages
+                            .iter()
+                            .find(|p| p.path() == path && p.contributes(slot))
+                            .cloned()
+                        {
+                            r.open_device_plugin(p);
+                        }
                         cx.notify();
                     }))
             })
@@ -215,8 +242,17 @@ impl Reader {
     }
 
     pub(crate) fn device_plugin_overlay(&self, cx: &Context<Self>) -> Option<Div> {
-        let editor = self.device_plugins.editor.as_ref()?;
-        (editor.page.presentation == Presentation::Modal).then(|| {
+        let body = if let Some(editor) = &self.device_plugins.editor {
+            if editor.page.presentation != Presentation::Modal {
+                return None;
+            }
+            self.device_plugin_form(editor, cx)
+        } else if self.server_presentation() == Some(Presentation::Modal) {
+            self.plugin_form(cx)?
+        } else {
+            return None;
+        };
+        Some(
             div()
                 .absolute()
                 .inset_0()
@@ -231,9 +267,9 @@ impl Reader {
                         .w_full()
                         .max_h_full()
                         .overflow_y_scroll()
-                        .child(self.device_plugin_form(editor, cx)),
-                )
-        })
+                        .child(body),
+                ),
+        )
     }
 
     pub(crate) fn device_library(&self, cx: &Context<Self>) -> Div {
