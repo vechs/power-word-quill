@@ -152,6 +152,7 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         "active",
         "section-tabs",
         "knowledge-nav",
+        "plugin-link",
         "card",
         "line-action",
         "intro",
@@ -188,6 +189,8 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         if n.checked {
             attr("id", "preferences-active")?;
         }
+    } else if n.has("plugin-body") {
+        attr("role", "group")?;
     } else if n.has("pref-fields") {
         attr("role", "tabpanel")?;
         attr("id", "preferences-panel")?;

@@ -339,7 +339,9 @@ impl App {
             quill_design::navigation::KnowledgeHeader::TITLE,
         )];
         tools.extend(self.knowledge_links());
-        tools.extend(self.plugin_links(Slot::Knowledge));
+        if !self.compact || self.tab == "Collections" {
+            tools.extend(self.plugin_shortcut(Slot::Knowledge));
+        }
         if self.tab == "Collections" {
             return group("actions knowledge-nav", tools);
         }
@@ -351,6 +353,9 @@ impl App {
         );
         if self.tab != "Prepare" {
             tools.extend(self.journal_new_entry());
+        }
+        if self.compact {
+            tools.extend(self.plugin_shortcut(Slot::Knowledge));
         }
         group("actions knowledge-nav", tools)
     }
@@ -440,6 +445,12 @@ impl App {
             let mut sheet = match self.modal.as_bytes().first() {
                 Some(b'x') if self.modal == "x:jump" => self.navigation_sheet(),
                 Some(b'x') if self.modal == "x:menu" => self.side_menu(),
+                Some(b'x') if self.modal == "x:extensions-navbar" => {
+                    sheet("Menu", self.plugin_links(Slot::Navbar))
+                }
+                Some(b'x') if self.modal == "x:extensions-knowledge" => {
+                    sheet("Knowledge", self.plugin_links(Slot::Knowledge))
+                }
                 Some(b'x') => self.connection_details(),
                 Some(b'c') => self.collections_modal(),
                 Some(b'n') => self.notebook_modal(),
@@ -485,7 +496,7 @@ impl App {
                 .push(caption("span", "Demo").class("demo-badge"));
         }
         if !compact {
-            header.children.extend(self.plugin_links(Slot::Navbar));
+            header.children.extend(self.plugin_shortcut(Slot::Navbar));
         }
         header.children.push(node("div").class("spacer"));
         if self.demo && self.logged_in {
@@ -521,8 +532,10 @@ impl App {
         })
     }
     pub(super) fn action(&mut self, action: &str, value: &str) {
-        if matches!(self.modal.as_str(), "x:menu" | "x:jump")
-            && !action.is_empty()
+        if matches!(
+            self.modal.as_str(),
+            "x:menu" | "x:jump" | "x:extensions-navbar" | "x:extensions-knowledge"
+        ) && !action.is_empty()
             && !matches!(
                 action,
                 "refresh-view"
@@ -554,7 +567,9 @@ impl App {
             }
             "drawer" => self.toggle_campaign_drawer(),
             "escape" if self.drawer && self.modal.is_empty() => self.drawer = false,
-            "x:menu" if !self.demo && self.logged_in => {
+            "x:menu" | "x:extensions-navbar" | "x:extensions-knowledge"
+                if !self.demo && self.logged_in =>
+            {
                 self.drawer = false;
                 self.form_epoch += 1;
                 self.modal = action.into();

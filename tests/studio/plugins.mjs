@@ -8,7 +8,7 @@ import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
 import {activate,withPreviews} from './portal-host.mjs'
 
-process.env.PWQ_PORTAL_DIR='dist/hybrid'
+process.env.PWQ_PORTAL_DIR||='dist/hybrid'
 const dir=await mkdtemp(join(tmpdir(),'pwq-ui-plugin-'))
 const path=join(dir,'registry.yaml')
 const field=name=>`[...document.querySelectorAll('main label')].find(label=>label.querySelector('span')?.textContent===${JSON.stringify(name)})?.querySelector('input,select,button[role=combobox]')`
@@ -52,6 +52,49 @@ async function dashboards(url,pass,browser){
         await wait('location.pathname==="/notebook"')
         await visit(url+'workspace-admin')
         await check('workspace','Library overview','Visible campaigns')
+    })
+}
+async function contributions(url,pass,browser){
+    await browser(url,async host=>{
+        const {evaluate,visit,capture,call,wait}=host
+        await login(host,pass)
+        await visit(url+'journal')
+        const pathname=await evaluate('location.pathname')
+        const modal='document.querySelector("[role=dialog]")'
+        async function check(name,width){
+            await wait('document.documentElement.scrollWidth <= innerWidth && location.pathname==='+JSON.stringify(pathname))
+            if(process.argv.includes('--capture')){
+                await capture('dist/review/'+name+'-'+(width||'firefox')+'.png')
+            }
+        }
+        for(const width of call ? [1280,390,320] : [null]){
+            if(call)await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
+            await wait('document.querySelector("[data-knowledge-nav]")?.textContent.includes("Table tips")')
+            if(process.argv.includes('--capture')){
+                await wait('document.fonts.status==="loaded" && document.querySelector("main").innerText.includes("Journal")')
+                await check('plugin-journal',width)
+            }
+            if(width && width<600){
+                await activate(host,'Menu')
+                await wait(modal+'?.textContent.includes("Field guide")')
+            }
+            await activate(host,'Field guide')
+            await wait('document.querySelector("main h1")?.textContent==="Field guide" && document.querySelector("main").textContent.includes("one unanswered question")')
+            await check('plugin-workspace',width)
+            await activate(host,'Back')
+            await wait('document.querySelector("[data-knowledge-nav]")?.textContent.includes("Table tips")')
+            await activate(host,'Table tips')
+            await wait(modal+'?.textContent.includes("shared journal entry")')
+            await check('plugin-modal',width)
+            await activate(host,'Close')
+            await wait('!'+modal)
+            await evaluate('document.querySelector("[data-avatar]").click()')
+            await wait('document.querySelector("[data-account-menu]")?.textContent.includes("Table tips")')
+            await evaluate('[...document.querySelectorAll("[data-account-menu] button")].find(b=>b.textContent==="Table tips").click()')
+            await wait(modal+'?.textContent.includes("shared journal entry")')
+            await activate(host,'Close')
+            await wait('!'+modal)
+        }
     })
 }
 async function test(url,pass,browser){
@@ -110,11 +153,13 @@ installed:
     await withPreviews(async(url,_,pass)=>{
         const browsers=process.argv.includes('--firefox')?[withBrowser,withFirefox]:[withBrowser]
         // Compare the same empty library in both hosts before seeding a campaign.
-        for(const browser of browsers)await test(url,pass,browser)
+        const inline=process.argv.includes('--slots-only')?[]:browsers
+        for(const browser of inline)await test(url,pass,browser)
         await seed(url,pass,[])
-        for(const browser of browsers)await dashboards(url,pass,browser)
+        for(const browser of inline)await dashboards(url,pass,browser)
+        for(const browser of browsers)await contributions(url,pass,browser)
     },{PWQ_PLUGIN_REGISTRY:path})
 }finally{
     await rm(dir,{recursive:true,force:true})
 }
-console.log('Plugin account form, persisted values, campaign and workspace cards verified')
+console.log('Verified plugin navigation and presentations')
