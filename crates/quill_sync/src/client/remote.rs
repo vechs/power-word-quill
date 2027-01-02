@@ -74,6 +74,8 @@ fn fetch<T: serde::de::DeserializeOwned>(
         .call()
         .map_err(|error| match error {
             ureq::Error::StatusCode(404) => io::ErrorKind::NotFound.into(),
+            // Only an authenticated 403 may offer a browser-only plan handoff.
+            ureq::Error::StatusCode(401) if path == "capabilities" => invalid(),
             ureq::Error::StatusCode(401 | 403) => io::ErrorKind::PermissionDenied.into(),
             _ => invalid(),
         })?;

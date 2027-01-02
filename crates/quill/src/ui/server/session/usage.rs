@@ -6,6 +6,7 @@ use serde_json::Value;
 pub(super) enum Usage {
     Loading(Uuid),
     Unavailable,
+    BrowserOnly,
     Ready(Summary, bool),
 }
 
@@ -34,13 +35,24 @@ impl Desktop {
         form.usage = Some(Usage::Loading(ticket));
         let stop = Arc::clone(&self.server.stop);
         let read = self.runtime.spawn_blocking(move || {
-            api.get::<Value>("capabilities")
-                .ok()
-                .as_ref()
-                .and_then(|data| plan.plan_summary(data))
+            use crate::server::Fault;
+            match api.get::<Value>("capabilities") {
+                Ok(data) => plan
+                    .plan_summary(&data)
+                    .map_or(Usage::Unavailable, |view| Usage::Ready(view, false)),
+                Err(e)
+                    if matches!(
+                        Fault::classify(e.as_ref()),
+                        Fault::Access | Fault::Credential
+                    ) && plan.sections.contains(&Section::Manage) =>
+                {
+                    Usage::BrowserOnly
+                }
+                Err(_) => Usage::Unavailable,
+            }
         });
         cx.spawn(async move |this, cx| {
-            let response = read.await.ok().flatten();
+            let response = read.await.unwrap_or(Usage::Unavailable);
             let _ = this.update(cx, |v, cx| {
                 if !Arc::ptr_eq(&stop, &v.server.stop) || stop.load(Ordering::Acquire) {
                     return;
@@ -52,8 +64,7 @@ impl Desktop {
                 if let Some(Dialog::Personal(form)) = &mut v.dialog
                     && matches!(form.usage,Some(Usage::Loading(id)) if id==ticket)
                 {
-                    form.usage =
-                        Some(response.map_or(Usage::Unavailable, |view| Usage::Ready(view, false)));
+                    form.usage = Some(response);
                     cx.notify();
                 }
             });
@@ -90,7 +101,12 @@ impl Desktop {
         match state {
             Usage::Loading(_) => panel.child(label(tr("Loading…"))),
             Usage::Unavailable => panel.child(label(tr("Usage unavailable"))),
-            Usage::Ready(summary, compare) => {
+            Usage::Ready(..) | Usage::BrowserOnly => {
+                let (summary, compare) = if let Usage::Ready(value, compare) = state {
+                    (Some(value), *compare)
+                } else {
+                    (None, false)
+                };
                 let opened = plan.clone();
                 let action = cx.listener(move |v, action: &Section, _, cx| {
                     if let Some(Dialog::Personal(form)) = &mut v.dialog
@@ -99,14 +115,13 @@ impl Desktop {
                         && v.server.can_manage()
                         && form.profile.plan_page().as_ref() == Some(&opened)
                         && opened.sections.contains(action)
-                        && let Some(Usage::Ready(_, compare)) = &mut form.usage
                     {
-                        match action {
-                            Section::Compare => {
+                        match (action, &mut form.usage) {
+                            (Section::Compare, Some(Usage::Ready(_, compare))) => {
                                 *compare = !*compare;
                                 cx.notify();
                             }
-                            Section::Manage => {
+                            (Section::Manage, Some(Usage::Ready(..) | Usage::BrowserOnly)) => {
                                 if let Some(link) =
                                     v.server.account.as_deref().and_then(signin::plan_url)
                                 {
@@ -120,7 +135,7 @@ impl Desktop {
                 panel.child(controls().plugin_usage(
                     plan,
                     summary,
-                    *compare,
+                    compare,
                     move |section, win, cx| action(&section, win, cx),
                     tr,
                 ))

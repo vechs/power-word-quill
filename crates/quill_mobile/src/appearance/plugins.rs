@@ -12,6 +12,7 @@ pub(super) struct Editor {
     pending: Option<(u64, usize)>,
     loading: Option<Receiver<io::Result<serde_json::Value>>>,
     usage: Option<Summary>,
+    browser_only: bool,
     compare: bool,
     campaign: Option<String>,
 }
@@ -25,6 +26,7 @@ impl Editor {
             pending: None,
             loading: None,
             usage: None,
+            browser_only: false,
             compare: false,
             campaign: None,
         }
@@ -34,9 +36,14 @@ impl Editor {
         let Some(rx) = self.loading.as_ref() else {
             return false;
         };
+        self.browser_only = false;
         self.usage = match rx.try_recv() {
             Err(TryRecvError::Empty) => return false,
             Ok(Ok(data)) => self.page.plan_summary(&data),
+            Ok(Err(error)) if error.kind() == io::ErrorKind::PermissionDenied => {
+                self.browser_only = self.page.sections.contains(&Section::Manage);
+                None
+            }
             _ => None,
         };
         self.loading = None;
@@ -173,6 +180,7 @@ impl Reader {
             let rx = client.account_usage(&self.appearance.scope);
             if let Some(editor) = &mut self.appearance.plugin {
                 editor.usage = None;
+                editor.browser_only = false;
                 editor.compare = false;
                 editor.loading = Some(rx);
             }
@@ -272,11 +280,12 @@ impl Reader {
                 panel = panel.child(label(tr("Loading…")));
             } else {
                 panel = panel.child(Self::refresh_button("usage-refresh", cx, Self::load_usage));
-                if let Some(summary) = &editor.usage {
+                if editor.usage.is_some() || editor.browser_only {
                     let action = cx.listener(move |r, action: &Section, _, cx| {
                         if let Some(open) = &r.appearance.plugin
                             && open.id == id
-                            && open.usage.is_some()
+                            && (open.usage.is_some()
+                                || (open.browser_only && *action == Section::Manage))
                             && open.page.sections.contains(action)
                             && r.authorised_pages().contains(&open.page)
                         {
@@ -304,7 +313,7 @@ impl Reader {
                     });
                     panel = panel.child(controls.plugin_usage(
                         &editor.page,
-                        summary,
+                        editor.usage.as_ref(),
                         editor.compare,
                         move |section, window, cx| action(&section, window, cx),
                         tr,
@@ -378,6 +387,36 @@ impl Reader {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn sync_only_credentials_can_only_handoff_when_manage_is_declared() {
+        for (section, expected) in [
+            (
+                json!({"component":"action","action":"billing.manage"}),
+                true,
+            ),
+            (
+                json!({"component":"summary-card","source":"account.subscription"}),
+                false,
+            ),
+        ] {
+            let plugins = json!([{"id":"cloud","version":"2","name":"Cloud","pages":[
+                {"id":"usage","title":"Usage","location":"account","component":"dashboard","sections":[section]}
+            ]}]);
+            let mut editor = Editor::open(plan_page(&plugins, true).expect("plan"));
+            for (fault, can_manage) in [
+                (io::ErrorKind::PermissionDenied, expected),
+                (io::ErrorKind::InvalidData, false),
+            ] {
+                let (tx, rx) = std::sync::mpsc::channel();
+                editor.loading = Some(rx);
+                tx.send(Err(fault.into())).expect("receiver");
+                assert!(editor.poll_usage());
+                assert_eq!(editor.browser_only, can_manage);
+                assert!(editor.usage.is_none());
+            }
+        }
+    }
 
     #[test]
     fn usage_reply_is_bound_to_the_current_authorised_declaration() {

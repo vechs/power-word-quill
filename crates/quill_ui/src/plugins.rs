@@ -159,17 +159,51 @@ impl Controls {
             })
     }
 
+    fn plugin_action(
+        self,
+        page: &Page,
+        section: Section,
+        tr: fn(&'static str) -> &'static str,
+    ) -> Stateful<Div> {
+        let (id, label) = if section == Section::Manage {
+            ("usage-browser", tr("Manage account in browser"))
+        } else {
+            ("usage-compare", tr("Compare plans"))
+        };
+        self.control(id)
+            .when(cfg!(target_os = "android"), |d| d.min_h(px(metrics::TOUCH)))
+            .flex()
+            .items_center()
+            .gap_2()
+            .aria_label(page.section_title(section).unwrap_or(label).to_owned())
+            .child(self.plugin_section(page, section, label))
+    }
+
     /// Render already filtered usage in the declared order. Auxiliary storage
     /// and reset details stay with their meter even when sections move.
     pub fn plugin_usage(
         self,
         page: &Page,
-        summary: &Summary,
+        summary: Option<&Summary>,
         compare: bool,
         action: impl Fn(Section, &mut gpui::Window, &mut gpui::App) + 'static,
         tr: fn(&'static str) -> &'static str,
     ) -> Div {
         let mut panel = div().flex().flex_col().gap_2();
+        // A native sync credential may inspect the settings declaration but
+        // not the full billing snapshot. Only the declared browser handoff
+        // remains available in this case. Never offer comparison or payment.
+        let Some(summary) = summary else {
+            return panel.child(self.caption(tr("Usage unavailable"))).when(
+                page.is_plan() && page.sections.contains(&Section::Manage),
+                |panel| {
+                    panel.child(
+                        self.plugin_action(page, Section::Manage, tr)
+                            .on_click(move |_, w, cx| action(Section::Manage, w, cx)),
+                    )
+                },
+            );
+        };
         let action = std::rc::Rc::new(action);
         let tier = summary.tier.as_str();
         let usage = &summary.usage;
@@ -224,21 +258,9 @@ impl Controls {
             } else if section == Section::Manage
                 || (section == Section::Compare && !summary.offers.is_empty())
             {
-                let (id, label) = if section == Section::Manage {
-                    ("usage-browser", tr("Manage account in browser"))
-                } else {
-                    ("usage-compare", tr("Compare plans"))
-                };
                 let invoke = std::rc::Rc::clone(&action);
-                let title = page.section_title(section).unwrap_or(label).to_owned();
                 panel = panel.child(
-                    self.control(id)
-                        .when(cfg!(target_os = "android"), |d| d.min_h(px(metrics::TOUCH)))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .aria_label(title)
-                        .child(self.plugin_section(page, section, label))
+                    self.plugin_action(page, section, tr)
                         .when(section == Section::Compare, |d| {
                             let arrow = if compare {
                                 Glyph::ChevronDown

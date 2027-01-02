@@ -77,7 +77,7 @@ impl Gallery {
             )
             .child(ui.plugin_usage(
                 &preview.page,
-                &preview.summary,
+                Some(&preview.summary),
                 preview.compare,
                 move |section, w, cx| invoke(&section, w, cx),
                 |key| key,
