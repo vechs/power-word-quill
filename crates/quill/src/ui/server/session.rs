@@ -15,7 +15,10 @@ struct Preferences {
     username: String,
     #[serde(default)]
     managed_billing: bool,
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "quill_sync::AccountPreferences::plugin_inventory"
+    )]
     plugins: serde_json::Value,
     display_name: String,
     default_visibility: Audience,

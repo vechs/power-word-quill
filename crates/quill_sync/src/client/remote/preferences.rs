@@ -9,7 +9,7 @@ pub struct AccountPreferences {
     scope: String,
     #[serde(default)]
     managed_billing: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "AccountPreferences::plugin_inventory")]
     plugins: Value,
     #[serde(skip)]
     plan_url: Option<String>,
@@ -20,6 +20,20 @@ pub struct AccountPreferences {
 }
 
 impl AccountPreferences {
+    /// Reserve a missing inventory for legacy servers. An explicit null or
+    /// malformed declaration must never resurrect a host billing shortcut.
+    ///
+    /// # Errors
+    /// Returns the deserializer's error if the value cannot be decoded.
+    pub fn plugin_inventory<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Value, D::Error> {
+        let value = Value::deserialize(input)?;
+        Ok(if value.is_array() {
+            value
+        } else {
+            Value::Array(Vec::new())
+        })
+    }
+
     /// Credential-free browser handoff for the same managed account only.
     pub fn plan_url(&self, scope: &str) -> Option<&str> {
         self.plan_url

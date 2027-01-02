@@ -230,6 +230,21 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn only_a_missing_inventory_can_use_the_legacy_managed_plan() {
+        let mut data = json!({"version":1,"username":"robin","display_name":"Robin",
+            "default_visibility":"private","managed_billing":true,"preferences":{}});
+        let parse = |data| serde_json::from_value::<Preferences>(data).expect("synthetic account");
+        assert!(parse(data.clone()).plan_page().is_some());
+        for invalid in [json!(null), json!({}), json!([])] {
+            data["plugins"] = invalid;
+            assert!(parse(data.clone()).plan_page().is_none());
+            let mobile = serde_json::from_value::<quill_sync::AccountPreferences>(data.clone())
+                .expect("mobile");
+            assert_eq!(mobile.plugins(), &json!([]));
+        }
+    }
+
+    #[test]
     fn native_forms_are_independent_of_managed_billing_and_profile_settings() {
         let mut account:Preferences=serde_json::from_value(json!({
             "version":1,"username":"robin","display_name":"Robin","default_visibility":"private",
