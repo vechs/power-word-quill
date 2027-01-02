@@ -47,10 +47,16 @@ export async function withPreviews(run,config={}){
 }
 
 // Use the accessible control's current binding. No private application state.
-export async function activate({evaluate,wait},label){
-    const selector=`[...document.querySelectorAll('button[data-control]')].find(el=>el.textContent===${JSON.stringify(label)})`
-    await wait(selector+'!=null')
-    await evaluate(selector+'.click()')
+export async function activate({wait},label){
+    // A reconnect can replace the row between separate browser calls. Resolve
+    // and click in one task, and only repeat while no control was activated.
+    await wait(`(()=>{
+        const button=[...document.querySelectorAll('button[data-control]:enabled')]
+            .find(el=>el.textContent===${JSON.stringify(label)})
+        if(!button)return false
+        button.click()
+        return true
+    })()`)
 }
 
 // Hit the real control at its current CSS position, including drawable rows.
