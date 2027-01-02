@@ -143,7 +143,7 @@ impl App {
         } else {
             pages.extend(self.account_destinations().into_iter().map(|node| {
                 let icon = match node.action.as_str() {
-                    "a:plan" => Glyph::Cloud,
+                    "a:plan" => return node,
                     "a:profile" => Glyph::UserTag,
                     "a:security" => Glyph::Lock,
                     "a:licenses" => Glyph::Book,
@@ -535,6 +535,7 @@ impl App {
                 self.modal = action.into();
             }
             "x:status" if self.logged_in => self.open("x:status"),
+            "x:plugin-sessions" | "x:plugin-notebook" => self.dashboard_action(action),
             "x:pause" => self.set_campaign_paused(true),
             "x:resume" => self.set_campaign_paused(false),
             "x:retry" if self.logged_in && !self.demo => {

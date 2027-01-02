@@ -1,0 +1,24 @@
+apiVersion: plugins.pwq.app/v1
+kind: Plugin
+metadata: {id: compass, name: Table compass, version: 1.0.0, publisher: PWQ examples}
+runtime: {type: declarative}
+ui:
+  pages:
+    - id: library
+      location: workspace
+      title: Library overview
+      icon: book
+      component: dashboard
+      sections:
+        - {component: summary-card, source: workspace.overview}
+        - {component: usage-meter, source: workspace.campaigns, format: count, title: Visible campaigns}
+    - id: table
+      location: campaign
+      title: At the table
+      icon: spark
+      component: dashboard
+      sections:
+        - {component: summary-card, source: campaign.overview}
+        - {component: usage-meter, source: campaign.sessions, format: count, title: Available sessions}
+        - {component: action, action: campaign.sessions, title: Read transcript}
+        - {component: action, action: campaign.notebook, title: Open notebook, icon: book}

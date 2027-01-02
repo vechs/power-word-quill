@@ -242,6 +242,7 @@ impl App {
             );
             return sheet("Campaign connection", items);
         }
+        items.extend(self.campaign_cards(count));
         items.extend(self.writing_overview());
         if self.connection.online != Some(false) {
             items.extend(

@@ -337,6 +337,7 @@ impl App {
             );
         }
         rows.push(row(actions));
+        rows.extend(self.workspace_cards());
         if self.workspace["role"] != "owner" {
             return rows;
         }

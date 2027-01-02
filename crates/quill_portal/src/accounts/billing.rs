@@ -48,6 +48,14 @@ impl Billing {
 }
 
 impl App {
+    pub(super) fn directory_plugins(&self) -> &Value {
+        let state = &self.accounts.billing;
+        if state.loading || state.failed {
+            &Value::Null
+        } else {
+            &state.data["plugins"]
+        }
+    }
     pub(super) fn plan_page(&self) -> Option<Page> {
         if !self.administration_available() {
             return None;

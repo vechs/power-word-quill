@@ -5,3 +5,5 @@
 !examples/cleanup/
 !examples/cleanup/plugin.yaml
 !examples/cleanup/cleanup.rs
+!examples/compass/
+!examples/compass/plugin.yaml

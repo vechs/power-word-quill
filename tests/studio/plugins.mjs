@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {resolve,join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {seed} from './session-fixture.mjs'
 import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
 import {activate,withPreviews} from './portal-host.mjs'
@@ -17,9 +18,7 @@ async function open(host){
     await host.wait(field('Closing line'))
     assert.equal(await host.evaluate('location.pathname'),'/preferences')
 }
-async function test(url,pass,browser){
-    await browser(url,async host=>{
-        const {evaluate,wait,capture,call}=host
+async function login({evaluate,wait},pass){
         await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
         await evaluate(`(()=>{
             const form=document.querySelector('#pwq-reader form')
@@ -28,6 +27,37 @@ async function test(url,pass,browser){
             form.requestSubmit()
         })()`)
         await wait('location.pathname==="/campaigns" && document.querySelector("[data-avatar]")')
+}
+async function dashboards(url,pass,browser){
+    await browser(url,async host=>{
+        const {wait,visit,evaluate,capture,call}=host
+        await login(host,pass)
+        async function check(page,heading,metric){
+            await wait('document.querySelector(".plugin-summary")?.innerText.includes('+JSON.stringify(heading)+')')
+            const card=await evaluate('document.querySelector(".plugin-summary").innerText')
+            assert(card.includes(metric)&&/\b1\b/.test(card),card)
+            for(const width of call ? [1200,390,320] : [null]){
+                if(call)await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
+                await wait('document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".plugin-summary")].every(c=>c.scrollWidth<=c.clientWidth+1)')
+                if(process.argv.includes('--capture')){
+                    await capture('dist/review/'+page+'-'+(width||'firefox')+'.png')
+                }
+            }
+        }
+        await visit(url+'sessions')
+        await wait('document.querySelector(".campaign-picker .tool-icon")')
+        await evaluate('document.querySelector(".campaign-picker .tool-icon").click()')
+        await check('campaign','At the table','Available sessions')
+        await activate(host,'Open notebook')
+        await wait('location.pathname==="/notebook"')
+        await visit(url+'workspace-admin')
+        await check('workspace','Library overview','Visible campaigns')
+    })
+}
+async function test(url,pass,browser){
+    await browser(url,async host=>{
+        const {evaluate,wait,capture,call}=host
+        await login(host,pass)
         await evaluate('document.querySelector("[data-avatar]").click()')
         await activate(host,'Preferences')
         await open(host)
@@ -73,10 +103,18 @@ installed:
   - id: reading
     manifest: reading/plugin.yaml
     enabled: true
+  - id: compass
+    manifest: compass/plugin.yaml
+    enabled: true
 `)
     await withPreviews(async(url,_,pass)=>{
         await test(url,pass,withBrowser)
-        if(process.argv.includes('--firefox'))await test(url,pass,withFirefox)
+        await seed(url,pass,[])
+        await dashboards(url,pass,withBrowser)
+        if(process.argv.includes('--firefox')){
+            await test(url,pass,withFirefox)
+            await dashboards(url,pass,withFirefox)
+        }
     },{PWQ_PLUGIN_REGISTRY:path})
 }finally{
     await rm(dir,{recursive:true,force:true})

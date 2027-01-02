@@ -9,3 +9,4 @@ FROM scratch
 COPY examples/reading/plugin.yaml /reading/plugin.yaml
 COPY examples/cleanup/plugin.yaml /cleanup/plugin.yaml
 COPY --from=builder /cleanup.wasm /cleanup/cleanup.wasm
+COPY examples/compass/plugin.yaml /compass/plugin.yaml

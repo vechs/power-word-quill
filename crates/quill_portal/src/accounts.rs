@@ -1,6 +1,7 @@
 //! Account screens and workspace state. No DOM or credential storage dependency.
 use super::*;
 mod billing;
+mod dashboards;
 mod bridge;
 mod grants;
 mod handoffs;
