@@ -7,6 +7,7 @@ use quill_ui::plugins::{LibraryAction, LibraryCard};
 pub(in crate::ui) struct DevicePlugins {
     library: Option<DeviceLibrary>,
     pages: Vec<Page>,
+    remote: Vec<Shortcut>,
     refreshing: bool,
     pub(in crate::ui) workspace: Option<Box<Editor>>,
 }
@@ -26,33 +27,119 @@ impl DevicePlugins {
         Self {
             library,
             pages,
+            remote: Vec::new(),
             refreshing: false,
             workspace: None,
         }
     }
 }
 
+/// Store only the label and the routing key. Plugin drafts and server settings
+/// never travel with a menu item.
+#[derive(Clone)]
+pub(in crate::ui) struct Shortcut {
+    pub(in crate::ui) title: String,
+    pub(in crate::ui) publisher: String,
+    icon: quill_design::Glyph,
+    slot: Slot,
+    path: String,
+    server: Option<Arc<AtomicBool>>,
+}
+
+impl Shortcut {
+    fn new(page: &Page, slot: Slot, server: Option<Arc<AtomicBool>>) -> Self {
+        Self {
+            title: page.link_title().into(),
+            publisher: page.publisher.clone(),
+            icon: page.icon,
+            slot,
+            path: page.path(),
+            server,
+        }
+    }
+}
+
 impl Desktop {
-    pub(in crate::ui) fn device_pages(&self, slot: Slot) -> Vec<Page> {
+    pub(in crate::ui::server::session) fn remember_plugin_links(&mut self, profile: &Preferences) {
+        let billing = self
+            .server
+            .account
+            .as_deref()
+            .and_then(signin::plan_url)
+            .is_some();
+        self.plugins.remote.clear();
+        for page in account_pages(&profile.plugins) {
+            if page.is_plan() && (!billing || profile.plan_page().as_ref() != Some(&page)) {
+                continue;
+            }
+            for slot in &page.navigation {
+                self.plugins.remote.push(Shortcut::new(
+                    &page,
+                    *slot,
+                    Some(Arc::clone(&self.server.stop)),
+                ));
+            }
+        }
+    }
+
+    fn current_shortcut(&self, scope: &Arc<AtomicBool>) -> bool {
+        self.server.can_manage()
+            && Arc::ptr_eq(scope, &self.server.stop)
+            && !scope.load(Ordering::Acquire)
+    }
+
+    pub(in crate::ui) fn plugin_links_at(&self, slot: Slot) -> Vec<Shortcut> {
+        if self.demo_host.is_some() {
+            return Vec::new();
+        }
         self.plugins
             .pages
             .iter()
-            .filter(|p| self.demo_host.is_none() && p.contributes(slot))
-            .cloned()
+            .filter(|p| p.contributes(slot))
+            .map(|p| Shortcut::new(p, slot, None))
+            .chain(
+                self.plugins
+                    .remote
+                    .iter()
+                    .filter(|p| {
+                        p.slot == slot
+                            && p.server.as_ref().is_some_and(|s| self.current_shortcut(s))
+                    })
+                    .cloned(),
+            )
             .collect()
     }
 
-    pub(in crate::ui) fn plugin_nav_width(&self) -> gpui::Pixels {
-        if self
+    pub(in crate::ui) fn activate_shortcut(&mut self, target: &Shortcut, cx: &mut Context<Self>) {
+        if self.wizard_navigation_guarded() || self.demo_host.is_some() {
+            return;
+        }
+        if let Some(scope) = &target.server {
+            if self.current_shortcut(scope) {
+                self.menu = None;
+                self.load_plugin_settings(
+                    Some(AccountPage::Preferences),
+                    Some((target.slot, target.path.clone())),
+                    cx,
+                );
+            }
+        } else if let Some(page) = self
             .plugins
             .pages
             .iter()
-            .any(|page| page.contributes(Slot::Navbar))
+            .find(|p| p.path() == target.path && p.contributes(target.slot))
+            .cloned()
         {
-            ui_px(38.)
-        } else {
-            px(0.)
+            self.open_device_plugin(page, cx);
         }
+    }
+
+    pub(in crate::ui) fn plugin_nav_width(&self) -> gpui::Pixels {
+        ui_px(if self.plugin_links_at(Slot::Navbar).is_empty() {
+            0.
+        } else {
+            38.
+        })
     }
 
     pub(in crate::ui) fn device_plugin_links(
@@ -60,7 +147,7 @@ impl Desktop {
         slot: Slot,
         cx: &Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let mut pages = self.device_pages(slot);
+        let mut pages = self.plugin_links_at(slot);
         let page = pages.pop()?;
         let id = if slot == Slot::Navbar {
             "device-navbar"
@@ -78,15 +165,15 @@ impl Desktop {
             .plugins
             .workspace
             .as_ref()
-            .is_some_and(|e| e.page == page);
+            .is_some_and(|e| page.server.is_none() && e.page.path() == page.path);
         Some(
             tool_button(
                 id,
                 page.icon.path(),
-                format!("{} · {}", page.publisher, page.link_title()),
+                format!("{} · {}", page.publisher, page.title),
             )
             .when(active, |d| d.border_1().border_color(color(ACCENT)))
-            .on_click(cx.listener(move |v, _, _, cx| v.open_device_plugin(page.clone(), cx))),
+            .on_click(cx.listener(move |v, _, _, cx| v.activate_shortcut(&page, cx))),
         )
     }
 
@@ -388,9 +475,9 @@ impl Desktop {
             self.go_to(crate::ui::Workspace::Knowledge, cx);
         }
         let page = self
-            .device_pages(slot)
+            .plugin_links_at(slot)
             .pop()
             .expect("visible synthetic page");
-        self.open_device_plugin(page, cx);
+        self.activate_shortcut(&page, cx);
     }
 }

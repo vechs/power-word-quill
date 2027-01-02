@@ -74,6 +74,9 @@ impl Navigation {
 
 impl Desktop {
     pub(super) fn reset_workspace(&mut self, cx: &mut Context<Self>) {
+        if self.server_plugin_workspace().is_some() {
+            self.dialog = None;
+        }
         self.plugins.workspace = None;
         self.nav = Navigation::default();
         self.campaign_search = None;
@@ -110,6 +113,9 @@ impl Desktop {
         }
         self.nav.pending_link = None;
         self.hide_campaign_search();
+        if self.server_plugin_workspace().is_some() {
+            self.dialog = None;
+        }
         self.plugins.workspace = None;
         self.workspace = target;
         self.menu = None;
@@ -162,8 +168,9 @@ impl Desktop {
                                     Workspace::Wizard => "wizard-tab",
                                 };
                                 let icon = target.icon().path();
-                                let current =
-                                    self.plugins.workspace.is_none() && self.workspace == target;
+                                let current = self.server_plugin_workspace().is_none()
+                                    && self.plugins.workspace.is_none()
+                                    && self.workspace == target;
                                 let name = tr(target.title());
                                 let view = cx.weak_entity();
                                 let tint = if current { ACCENT } else { MUTED };

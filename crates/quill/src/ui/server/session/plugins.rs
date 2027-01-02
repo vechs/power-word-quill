@@ -156,25 +156,85 @@ impl Desktop {
                 controls()
                     .plugin_page(index, &page)
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(Dialog::Personal(current)) = &v.dialog
-                            && v.server.can_manage()
-                            && v.plugin_pages(current).contains(&page)
-                            && let Some(Dialog::Personal(form)) = &mut v.dialog
-                            && form.id == dialog
-                            && !form.saving
-                            && form.plugin.is_none()
-                            && Arc::ptr_eq(&form.scope, &v.server.stop)
-                        {
-                            if page.is_plan() && form.profile.plan_page().as_ref() == Some(&page) {
-                                v.load_usage(cx);
-                            } else if !page.is_plan() {
-                                form.plugin = Some(Editor::open(page.clone(), cx));
-                                cx.notify();
-                            }
-                        }
+                        v.activate_account_plugin(dialog, &page, cx);
                     }))
             })
             .collect()
+    }
+
+    pub(super) fn activate_account_plugin(
+        &mut self,
+        dialog: Uuid,
+        page: &Page,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Dialog::Personal(current)) = &self.dialog
+            && self.server.can_manage()
+            && self.plugin_pages(current).contains(page)
+            && let Some(Dialog::Personal(form)) = &mut self.dialog
+            && form.id == dialog
+            && !form.saving
+            && form.plugin.is_none()
+            && Arc::ptr_eq(&form.scope, &self.server.stop)
+        {
+            if page.is_plan() && form.profile.plan_page().as_ref() == Some(page) {
+                self.load_usage(cx);
+            } else if !page.is_plan() {
+                form.plugin = Some(Editor::open(page.clone(), cx));
+                cx.notify();
+            }
+        }
+    }
+
+    pub(in crate::ui) fn server_plugin_workspace(&self) -> Option<&Personal> {
+        let Some(Dialog::Personal(form)) = &self.dialog else {
+            return None;
+        };
+        let presentation = if let Some(editor) = &form.plugin {
+            editor.page.presentation
+        } else if form.usage.is_some() {
+            form.profile.plan_page()?.presentation
+        } else {
+            return None;
+        };
+        (presentation == quill_design::plugins::Presentation::Workspace).then_some(form)
+    }
+
+    pub(in crate::ui) fn server_plugin_body(
+        &self,
+        form: &Personal,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let (name, body, save) = self.personal_form(form, cx);
+        div()
+            .id("server-plugin-workspace")
+            .size_full()
+            .overflow_y_scroll()
+            .p_5()
+            .child(
+                div()
+                    .mx_auto()
+                    .max_w(ui_px(860.))
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(heading(name))
+                    .children(self.message_banner(cx))
+                    .child(body)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(button("close-plugin-workspace", tr("Close")).on_click(
+                                cx.listener(|v, _, _, cx| {
+                                    v.dialog = None;
+                                    cx.notify();
+                                }),
+                            ))
+                            .children(save),
+                    ),
+            )
     }
 
     fn save_plugin(&mut self, cx: &mut Context<Self>) {

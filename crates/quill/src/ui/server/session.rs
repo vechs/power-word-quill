@@ -83,6 +83,16 @@ impl Desktop {
     // Reuse the device credential. A 401 invalidates the shared Api. Network
     // failures, old servers and workspace access errors do not end the login.
     pub(in crate::ui) fn load_personal(&mut self, page: Option<AccountPage>, cx: &Context<Self>) {
+        self.load_plugin_settings(page, None, cx);
+    }
+
+    // Always re-fetch the authorised page before following a navigation link.
+    fn load_plugin_settings(
+        &mut self,
+        page: Option<AccountPage>,
+        target: Option<(quill_design::plugins::Slot, String)>,
+        cx: &Context<Self>,
+    ) {
         let selection = if matches!(page, Some(AccountPage::Preferences)) {
             plugins::scope::Selection::current(self)
         } else {
@@ -118,8 +128,9 @@ impl Desktop {
                     return;
                 }
                 if let Some((profile, dashboard)) = result {
+                    v.remember_plugin_links(&profile);
                     v.receive_appearance(&profile, cx);
-                    let changed = v.server.display_name != profile.display_name;
+
                     v.server.display_name.clone_from(&profile.display_name);
                     v.update_default_visibility(profile.default_visibility);
                     if let Some(page) = page
@@ -138,10 +149,23 @@ impl Desktop {
                             dashboard,
                             id: Uuid::new_v4(),
                         })));
-                        cx.notify();
-                    } else if changed {
-                        cx.notify();
+                        if let Some((slot, path)) = target
+                            && let Some(Dialog::Personal(f)) = &v.dialog
+                        {
+                            if let Some(item) =
+                                quill_design::plugins::account_pages(&f.profile.plugins)
+                                    .into_iter()
+                                    .find(|p| p.path() == path && p.contributes(slot))
+                                && v.plugin_pages(f).contains(&item)
+                            {
+                                v.activate_account_plugin(f.id, &item, cx);
+                            } else {
+                                v.dialog = None;
+                                v.error = Some(tr("This plugin is no longer available.").into());
+                            }
+                        }
                     }
+                    cx.notify();
                 } else if page.is_some() {
                     v.error = Some(
                         tr("Could not load the editor. Check the server and try again.").into(),

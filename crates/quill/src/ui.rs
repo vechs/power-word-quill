@@ -4897,6 +4897,9 @@ impl Desktop {
     }
 
     fn render_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.server_plugin_workspace().is_some() {
+            return None;
+        }
         let dialog = self.dialog.as_ref()?;
         let banner = match dialog {
             Dialog::Settings {
@@ -5531,10 +5534,13 @@ impl Render for Desktop {
         self.request_confidence(cx);
         let searching = self.searching_campaign();
         let sessions = !searching
+            && self.server_plugin_workspace().is_none()
             && self.plugins.workspace.is_none()
             && self.workspace == Workspace::Sessions
             && self.review_queue.is_none();
-        let content = if searching {
+        let content = if let Some(form) = self.server_plugin_workspace() {
+            self.server_plugin_body(form, cx).into_any_element()
+        } else if searching {
             self.campaign_results(cx)
         } else if let Some(editor) = &self.plugins.workspace {
             self.device_plugin_workspace(editor, cx).into_any_element()

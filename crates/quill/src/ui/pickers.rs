@@ -1547,10 +1547,10 @@ impl Desktop {
             Menu::KnowledgeOrder => return self.order_choices(),
             Menu::KnowledgeProvider(source) => return self.transfer_choices(*source),
             Menu::DevicePages(slot) => {
-                for page in self.device_pages(*slot) {
+                for page in self.plugin_links_at(*slot) {
                     choices.push(Choice::new(
-                        format!("{} · {}", page.publisher, page.link_title()),
-                        move |v, _, cx| v.open_device_plugin(page, cx),
+                        format!("{} · {}", page.publisher, page.title),
+                        move |v, _, cx| v.activate_shortcut(&page, cx),
                     ));
                 }
             }
@@ -1595,11 +1595,10 @@ impl Desktop {
                     choices.push(Choice::new(tr("Plugin library"), |v, _, cx| {
                         v.device_plugin_library(cx)
                     }));
-                    for page in self.device_pages(quill_design::plugins::Slot::AccountMenu) {
-                        choices.push(Choice::new(
-                            page.link_title().to_owned(),
-                            move |v, _, cx| v.open_device_plugin(page, cx),
-                        ));
+                    for page in self.plugin_links_at(quill_design::plugins::Slot::AccountMenu) {
+                        choices.push(Choice::new(page.title.clone(), move |v, _, cx| {
+                            v.activate_shortcut(&page, cx)
+                        }));
                     }
                 }
             }
