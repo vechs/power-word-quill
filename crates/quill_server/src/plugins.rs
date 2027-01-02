@@ -3,6 +3,7 @@ use super::*;
 use axum::{extract::Path, routing::post};
 use serde::Deserialize;
 use std::sync::OnceLock;
+mod backups;
 mod delivery;
 mod gateway;
 mod guest;
@@ -158,12 +159,16 @@ pub(super) async fn start(
         )
         .execute(&mut *tx)
         .await?;
+        backups::configure(&mut tx, plugins.iter().find(|p| p.backups)).await?;
     }
     tx.commit().await?;
     PLUGINS
         .set(plugins)
         .map_err(|_| "Plugin registry already started")?;
     for p in all() {
+        if p.backups {
+            tokio::spawn(backups::run(p, pool.clone(), stop.clone()));
+        }
         tokio::spawn(delivery::run(p, pool.clone(), stop.clone()));
     }
     Ok(())
@@ -384,4 +389,5 @@ pub(super) fn payments() -> Router<AppState> {
         .route("/cloud/checkout/{offer}", post(checkout))
         .route("/cloud/portal", post(portal))
         .merge(gateway::routes())
+        .merge(backups::routes())
 }

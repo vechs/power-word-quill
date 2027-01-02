@@ -20,6 +20,8 @@ secret = secrets.token_urlsafe(32)
 
 
 class Provider(BaseHTTPRequestHandler):
+    allow_api = True
+
     def log_message(self, *args):
         pass
 
@@ -40,7 +42,7 @@ class Provider(BaseHTTPRequestHandler):
         self.reply(dict(version=1, revision=time.time_ns(), valid_until="2099-01-01T00:00:00Z",
                         tier="Test", rates=[], allowances={"campaigns.owned": 2, "storage.bytes": 1000000,
                         "api.calls_per_minute": 100, "models.monthly_bytes": 0, "models.monthly_usd_micros": 0},
-                        capabilities={"developer.api": True, "hosted.mcp": True, "managed.relay": False}))
+                        capabilities={"developer.api": self.allow_api, "hosted.mcp": True, "managed.relay": False}))
 
 
 def cloud(base, path, bearer, body=None, status=200, method=None):
@@ -164,6 +166,13 @@ installed:
         sql("UPDATE campaign_access SET copy=false")
         cloud(replica, "v1/notes", key, status=403)
         sql("DELETE FROM campaign_access")
+        Provider.allow_api = False
+        assert not api(base, "/capabilities", token)["capabilities"]["developer_api"]
+        cloud(replica, "v1/notes", key, status=403)
+        cloud(replica, "grants", token, spec, 403)
+        assert rpc(view="catalogue")["entries"] == []
+        Provider.allow_api = True
+        assert api(base, "/capabilities", token)["capabilities"]["developer_api"]
         # Account budget is shared between keys and servers, even after rotation.
         sql(f"""DELETE FROM pwq_plugins.calls;
                 INSERT INTO pwq_plugins.calls(payer,grant_id,tool)
@@ -176,5 +185,29 @@ installed:
         cloud(replica, "v1/notes", key, status=401)
         sql(f"UPDATE users SET password_hash='changed' WHERE id='{payer}'")
         assert sql("SELECT count(*) FROM pwq_plugins.grants") == "0"
+        # A handover confers GM privileges on a former player. Retire existing
+        # document delegates before they acquire that wider audience.
+        player_token = secrets.token_hex(32)
+        digest = hashlib.sha256(player_token.encode()).hexdigest()
+        sql(f"""INSERT INTO devices(id,user_id,digest,label,expires,is_login)
+                VALUES ('{uid()}','{player}',decode('{digest}','hex'),'User',now()+interval '1 day',true);
+                UPDATE memberships SET role='viewer',campaign_id='{c}',guest_until=now()+interval '1 hour',
+                 library_access=false WHERE user_id='{player}'""")
+        assert api(base, "/capabilities", player_token)["capabilities"]["developer_api"]
+        cloud(base, "grants", player_token, spec, 403)
+        sql(f"UPDATE memberships SET role='player',campaign_id=NULL,guest_until=NULL WHERE user_id='{player}'")
+        player_grant = cloud(base, "grants", player_token, spec)["token"]
+        player_sessions = cloud(base, "grants", player_token, dict(spec,scopes=["sessions:read"]))["token"]
+        sql(f"""BEGIN;
+                UPDATE memberships SET role='editor' WHERE workspace_id='{w}' AND user_id='{payer}';
+                UPDATE memberships SET role='owner' WHERE workspace_id='{w}' AND user_id='{player}';
+                COMMIT;""")
+        cloud(replica, "v1/notes", player_grant, status=401)
+        assert cloud(base, "v1/sessions", player_sessions)[0]["id"] == session
+        sql(f"""INSERT INTO password_factors(user_id,sealed,recovery,pending_until)
+                VALUES ('{player}','synthetic','{{}}',now()+interval '1 hour')""")
+        assert cloud(base, "v1/sessions", player_sessions)[0]["id"] == session
+        sql(f"UPDATE password_factors SET pending_until=NULL WHERE user_id='{player}'")
+        cloud(base, "v1/sessions", player_sessions, status=401)
     service.shutdown()
 print("Scoped grants, replica revocation, quotas, changes, private projections and MCP citations passed")
