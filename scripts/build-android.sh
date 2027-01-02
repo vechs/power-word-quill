@@ -58,8 +58,10 @@ grep -q ' ANativeActivity_onCreate$' "$work/exports" || { echo "Missing Android 
 # Local QR decoding only. No Play Services or external scanner receives the invitation.
 source scripts/downloads.sh
 DOWNLOADS="$cache"
-fetch zxing-core-3.5.4.jar https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.4/core-3.5.4.jar \
-    71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13
+zxing_path=com/google/zxing/core/3.5.4/core-3.5.4.jar
+fetch zxing-core-3.5.4.jar "https://repo.maven.apache.org/maven2/$zxing_path" \
+    71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13 \
+    "https://maven-central.storage-download.googleapis.com/maven2/$zxing_path"
 decoder="$cache/zxing-core-3.5.4.jar"
 javac --release 11 -encoding UTF-8 -classpath "$platform:$decoder" -d "$work/classes" \
     "$bridge" "$(dirname "$bridge")/GpuiPlatformView.java" platform/android/java/*.java

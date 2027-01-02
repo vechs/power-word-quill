@@ -88,7 +88,7 @@ rustup target add aarch64-linux-android
 ./scripts/build.sh android-arm64
 ```
 
-If your NDK or build tools are installed separately, set `ANDROID_NDK_HOME` to the NDK r28c directory and `ANDROID_BUILD_TOOLS` to the directory containing `aapt2`. The build verifies the pinned ZXing Core download for on-device QR decoding. The script builds optimized Rust code, packages the Java bridge and dependency notices, checks alignment and signs the APK with a local debug key. Keep `.build/android/prototype-debug.p12` private. Removing it changes the signing identity on the next build and requires uninstalling the previous prototype before reinstalling.
+If your NDK or build tools are installed separately, set `ANDROID_NDK_HOME` to the NDK r28c directory and `ANDROID_BUILD_TOOLS` to the directory containing `aapt2`. For on-device QR decoding, the build fetches ZXing Core from Maven Central. If the download fails after retries it tries Google’s Maven Central mirror. The same pinned SHA-256 applies to either source and to cached copies. A checksum mismatch stops the build. The script builds optimized Rust code, packages the Java bridge and dependency notices, checks alignment and signs the APK with a local debug key. Keep `.build/android/prototype-debug.p12` private. Removing it changes the signing identity on the next build and requires uninstalling the previous prototype before reinstalling.
 
 Connect an ARM64 device with USB debugging enabled or boot an ARM64 Android emulator. The manifest targets API 35 with a minimum of 26. The renderer also needs a compatible graphics driver.
 

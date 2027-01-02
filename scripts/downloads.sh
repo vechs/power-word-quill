@@ -7,15 +7,21 @@ else
 fi
 
 fetch() {
-    local name=$1 url=$2 sha=$3 file="$DOWNLOADS/$1" part
+    local name=$1 url=$2 sha=$3 mirror=${4:-} file="$DOWNLOADS/$1" part
     mkdir -p "$DOWNLOADS"
     if [[ ! -f "$file" ]]; then
         part=$(mktemp "$file.partial.XXXXXX")
         echo "Fetching $name" >&2
-        if ! curl -fsSL --retry 4 -o "$part" "$url" ||
-           ! printf '%s  %s\n' "$sha" "$part" | "${sha256[@]}" -c -; then
+        if ! curl -fsSL --retry 4 -o "$part" "$url"; then
+            if [[ -z "$mirror" ]] || ! curl -fsSL --retry 4 -o "$part" "$mirror"; then
+                rm -f "$part"
+                echo "Download failed for $name" >&2
+                return 1
+            fi
+        fi
+        if ! printf '%s  %s\n' "$sha" "$part" | "${sha256[@]}" -c -; then
             rm -f "$part"
-            echo "Download or SHA-256 verification failed for $url" >&2
+            echo "SHA-256 verification failed for $name" >&2
             return 1
         fi
         mv "$part" "$file"
