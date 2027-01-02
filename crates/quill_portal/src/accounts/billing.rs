@@ -79,8 +79,8 @@ impl App {
         }
         if self.accounts.billing.data["plugins"].is_array() {
             let installed = &self.accounts.billing.data["plugins"];
-            if self.active_surface().is_some() {
-                return true;
+            if let Some((_, page)) = self.active_surface() {
+                return !page.is_plan() || !self.accounts.billing.opening;
             }
             if self.modal == "x:status"
                 && !self.campaign_paused()
@@ -128,22 +128,37 @@ impl App {
         self.discover_plan();
     }
 
+    fn plan_visible(&self) -> bool {
+        if self.fields.contains_key("plugin-surface") {
+            return self
+                .active_surface()
+                .is_some_and(|(_, page)| page.is_plan());
+        }
+        self.tab == "Preferences" && self.get("pref-tab") == "plan" && self.modal.is_empty()
+    }
+
+    fn pending_preferences(&self) -> bool {
+        self.tab == "Preferences" && self.preferences_changed()
+    }
+
     pub(super) fn billing_action(&mut self, action: &str) {
         let Some(page) = self.plan_page() else {
             return;
         };
-        if !self.modal.is_empty() {
-            return;
-        }
         if action == "a:plan" {
-            if self.tab == "Preferences" {
+            if !self.modal.is_empty() {
+                return;
+            }
+            if page.presentation != quill_design::plugins::Presentation::Inline {
+                self.open_surface(&page.discovery_key());
+            } else if self.tab == "Preferences" {
                 self.enter_plan();
             } else {
                 self.request("a:plan-settings", "GET", "/account/settings", Value::Null);
             }
             return;
         }
-        if self.tab != "Preferences" || self.get("pref-tab") != "plan" {
+        if !self.plan_visible() {
             return;
         }
         let state = &self.accounts.billing;
@@ -170,7 +185,7 @@ impl App {
             }
             return;
         }
-        if state.failed || !self.accounts.secure || self.preferences_changed() {
+        if state.failed || !self.accounts.secure || self.pending_preferences() {
             return;
         }
         let path = if action == "a:plan-portal"
@@ -238,8 +253,7 @@ impl App {
             }
         } else if tag == "a:plan-location" && self.has_plan() && self.accounts.billing.opening {
             self.accounts.billing.opening = false;
-            if self.tab == "Preferences" && self.get("pref-tab") == "plan" && self.modal.is_empty()
-            {
+            if self.plan_visible() {
                 self.effect(json!({"kind":"a:plan-redirect","url":data["url"]}));
             }
         }
@@ -408,7 +422,9 @@ impl App {
         let data = &state.data;
         let billing = &data["billing"];
         let mut title = vec![
-            if page.title == "Plan and usage" {
+            if self.fields.contains_key("plugin-surface") {
+                text("strong", &page.publisher).glyph(page.icon.path())
+            } else if page.title == "Plan and usage" {
                 caption("h3", "Plan and usage")
             } else {
                 text("h3", &page.title)
@@ -501,14 +517,14 @@ impl App {
             }
             let explanation = if !self.accounts.secure {
                 "Use a secure connection to manage billing."
-            } else if self.preferences_changed() {
+            } else if self.pending_preferences() {
                 "Save or cancel your preference changes before opening billing."
             } else if state.opening {
                 "Opening Stripe…"
             } else {
                 "Review pricing and confirm changes on Stripe. Existing subscribers can change plans in the billing portal."
             };
-            let disabled = !self.accounts.secure || self.preferences_changed() || state.opening;
+            let disabled = !self.accounts.secure || self.pending_preferences() || state.opening;
             if manage && billing["portal"] == true {
                 let label = if overdue {
                     "Update payment method"

@@ -37,7 +37,7 @@
             }
         }
     }
-    & [data-pref-fields][role=tabpanel] {
+    & [data-pref-fields]:is([role=tabpanel],[role=group]) {
         display:flex; flex-direction:column; gap:0; padding:0 var(--pair);
         background:var(--pwq-panel); border:var(--line); border-radius:var(--pwq-gap);
         & > label {
@@ -70,7 +70,7 @@
         & h1 {font-size:var(--pwq-title)}
         & > [data-row] button {padding-inline:var(--pwq-gap)}
         & [data-pref-tabs] button[role=tab] {flex-direction:column; gap:4px; font-size:var(--pwq-caption)}
-        & [data-pref-fields][role=tabpanel] {padding-inline:var(--pwq-gap)}
+        & [data-pref-fields]:is([role=tabpanel],[role=group]) {padding-inline:var(--pwq-gap)}
         & table[data-shortcut] {
             &, & thead, & tbody {display:block}
             & tr {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:var(--pwq-gap)}
@@ -92,8 +92,8 @@
     & table[data-shortcut] tbody + tbody {border-block-start:2px solid var(--pwq-accent)}
     @media (width < 640px), (pointer:coarse) {
         --pwq-control:max(44px,2.75rem);
-        & [data-pref-fields][role=tabpanel] :is(input:not([type=checkbox]),[role=combobox],[role=option]) {min-height:var(--pwq-control)}
-        & [data-pref-fields][role=tabpanel] [role=option] {padding-block:10px}
+        & [data-pref-fields]:is([role=tabpanel],[role=group]) :is(input:not([type=checkbox]),[role=combobox],[role=option]) {min-height:var(--pwq-control)}
+        & [data-pref-fields]:is([role=tabpanel],[role=group]) [role=option] {padding-block:10px}
         & table[data-shortcut] tbody::before {
             display:table-row; content:attr(aria-label);
             font-weight:650; color:var(--pwq-accent); line-height:2.4;

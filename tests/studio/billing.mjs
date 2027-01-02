@@ -109,6 +109,40 @@ await withPreviews(async(url,_,pass)=>{
             await wait('!document.querySelector(".plan-panel")')
             await activate(host,'Plan')
             await wait('document.querySelector(".plan-offer button")')
+            // The same authorised offer actions must work in a plugin workspace or
+            // a dialog. Each one returns to the original host route, without checkout.
+            for(const mode of ['workspace','modal']){
+                await evaluate(`Object.assign(window.fixturePlan.plugins[0].pages[0],{
+                    presentation:'${mode}',title:'Review allowances'
+                })&&document.querySelector(".plan-panel .refresh-action").click()`)
+                await wait('document.querySelector(".plan-panel h3")?.innerText==="Review allowances"')
+                await activate(host,'Done')
+                await wait('location.pathname==="/campaigns"')
+                await evaluate('document.querySelector("[data-avatar]").click()')
+                await activate(host,'Review allowances')
+                const section=mode==='modal'?'[role=dialog]':'main'
+                await wait('document.querySelector('+JSON.stringify(section+' .plan-offer')+')')
+                assert.equal(await evaluate('location.pathname'),'/campaigns')
+                if(process.argv.includes('--capture')){
+                    for(const width of call?[1440,390]:[null]){
+                        if(call)await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false})
+                        await wait('document.querySelector(".plan-panel").scrollWidth<=document.querySelector(".plan-panel").clientWidth')
+                        await capture('dist/review/plan-'+mode+'-'+(width||'firefox')+'.png')
+                    }
+                }
+                await activate(host,'Compare plans')
+                await wait('document.activeElement?.textContent==="Other plans"')
+                await activate(host,'Annual')
+                await wait('document.querySelector(".plan-price")?.textContent==="USD 99.90 / year"')
+                await activate(host,'Monthly')
+                await wait('document.querySelectorAll(".plan-offer").length===2')
+                await activate(host,mode==='modal'?'Close':'Back')
+                await wait('!document.querySelector(".plan-panel")')
+                await evaluate('window.fixturePlan.plugins[0].pages[0].presentation="inline",document.querySelector("[data-avatar]").click()')
+                await activate(host,'Preferences')
+                await activate(host,'Plan')
+                await wait('document.querySelector(".plan-offer")')
+            }
             // Replace the whole declaration, including its label and controls,
             // while the same account stays open. Only read-only refreshes run.
             await evaluate(`Object.assign(window.fixturePlan.plugins[0].pages[0],{

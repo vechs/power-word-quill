@@ -134,7 +134,7 @@ impl App {
                     .disabled(saving || page.submission(&values).is_none()),
             );
         }
-        group("pref-fields", options)
+        group("pref-fields plugin-body", options)
     }
 
     pub(super) fn plugin_response(&mut self, success: bool) {
