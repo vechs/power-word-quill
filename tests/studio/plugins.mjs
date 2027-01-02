@@ -19,14 +19,14 @@ async function open(host){
     assert.equal(await host.evaluate('location.pathname'),'/preferences')
 }
 async function login({evaluate,wait},pass){
-        await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
-        await evaluate(`(()=>{
-            const form=document.querySelector('#pwq-reader form')
-            form.elements.username.value='admin'
-            form.elements.password.value=${JSON.stringify(pass)}
-            form.requestSubmit()
-        })()`)
-        await wait('location.pathname==="/campaigns" && document.querySelector("[data-avatar]")')
+    await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
+    await evaluate(`(()=>{
+        const form=document.querySelector('#pwq-reader form')
+        form.elements.username.value='admin'
+        form.elements.password.value=${JSON.stringify(pass)}
+        form.requestSubmit()
+    })()`)
+    await wait('location.pathname==="/campaigns" && document.querySelector("[data-avatar]")')
 }
 async function dashboards(url,pass,browser){
     await browser(url,async host=>{
@@ -117,4 +117,4 @@ installed:
 }finally{
     await rm(dir,{recursive:true,force:true})
 }
-console.log('Plugin account form and saved values verified')
+console.log('Plugin account form, persisted values, campaign and workspace cards verified')

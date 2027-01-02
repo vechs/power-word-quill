@@ -22,6 +22,8 @@ The keyboard **Skip to content** button moves past repeated campaign navigation 
 
 ## Render plugin account pages
 
+Run `cargo run --locked -p quill_gallery -- --plugins` for a synthetic native account. Compare monthly and annual offers with the local disclosure. The browser handoff is inert in this preview. To capture the three gallery variants on macOS, run `PWQ_GALLERY_SNAPSHOTS="$(mktemp -d)" cargo run --locked -p quill_gallery --features screenshots -- --check --plugins`.
+
 A signed-in account can open a plugin under **Preferences → General** in the hybrid browser, **Preferences** on desktop, or **Settings → PWQ Server** on Android. The classic fallback, local demo, offline library and read-only iOS simulator do not include a plugin editor.
 
 The server exposes enabled account pages with the account settings snapshot. `quill_design::plugins::account_pages` projects those plain JSON descriptions into a bounded set of known components. Only the server runs plugin business logic such as a WASI transform. Native hosts never install downloaded code, start a WASI engine, load a web view or interpret plugin HTML.

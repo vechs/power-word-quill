@@ -587,6 +587,44 @@ mod tests {
     }
 
     #[test]
+    fn scoped_commands_retire_with_the_visible_selection_and_inventory() {
+        let mut app = app();
+        app.tab = "Transcript".into();
+        app.workspace = json!({"id":"w","name":"Library"});
+        app.selected =
+            json!({"id":"s","campaign_id":"c","campaign":"Test","access":{"transcript":true}});
+        app.catalog = json!({"sessions":[app.selected]});
+        app.accounts.billing.data["plugins"] = json!([{"id":"compass","name":"Compass","version":"1","pages":[
+          {"id":"table","location":"campaign","title":"Overview","component":"dashboard",
+           "sections":[{"component":"action","action":"campaign.notebook"}]},
+          {"id":"groups","location":"workspace","title":"Visible groups","component":"dashboard",
+           "sections":[{"component":"usage-meter","source":"workspace.campaigns","format":"count"}]}]}]);
+        app.open("x:status");
+        assert!(app.watching_plan());
+        assert_eq!(app.campaign_cards(1).len(), 1);
+        app.catalog["sessions"][0]["access"]["transcript"] = json!(false);
+        assert!(app.campaign_cards(1).is_empty());
+        app.dashboard_action("x:plugin-notebook");
+        assert_eq!(app.tab, "Transcript");
+        app.close();
+        assert!(!app.watching_plan());
+        app.tab = "WorkspaceAdmin".into();
+        assert!(app.watching_plan());
+        assert_eq!(app.workspace_cards().len(), 1);
+        app.workspace["library_access"] = json!(false);
+        assert!(app.workspace_cards().is_empty());
+        assert!(!app.watching_plan());
+        app.catalog["sessions"][0] = app.selected.clone();
+        app.tab = "Transcript".into();
+        app.open("x:status");
+        app.plan_reply("a:capabilities:check:1", json!({"plugins":[]}));
+        assert!(!app.watching_plan());
+        app.dashboard_action("x:plugin-notebook");
+        assert_eq!(app.tab, "Transcript");
+        assert!(app.effects.is_empty());
+    }
+
+    #[test]
     fn replacement_dashboard_retires_offers_and_omitted_actions() {
         let mut app = app();
         let mut limited = managed();
