@@ -16,6 +16,8 @@ Use the approved index or search the live catalogue in the hybrid browser. For l
 
 [![Monster search with scope filters and Remaster Only](../images/wizard-bestiary.png)](../images/wizard-bestiary.png)
 
+With public descriptions enabled, the preview keeps the visible labels of inline rolls and damage expressions. For example, a healing action can show **8 HP** without running the roll. If an older preview lost a description, reselect the template after updating the connector or refreshing the operator index. Existing saved copies stay unchanged.
+
 Try the Windwatch Guardian. Inspect the selected components before choosing **Use as template**. Complete missing descriptions or explicitly exclude the affected actions. Excluding an action can also drop its rules. The original template stays intact.
 
 [![Windwatch Guardian template with a missing description warning and selectable components](../images/wizard-template.png)](../images/wizard-template.png)

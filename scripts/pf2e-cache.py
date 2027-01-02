@@ -68,7 +68,7 @@ def reference(title, kind, data):
 # Transport only the visible, plain-language part of an NPC description.
 # Raw Foundry enrichers, rolls, secret sections and document IDs never cross
 # into an editable draft. Rebuild optional links from named PF2e Item targets.
-ENRICHER = re.compile(r'@(\w+)\[((?:[^\[\]]|\[[^\[\]]*\])*)\](?:\{([^{}]*)\})?')
+ENRICHER = re.compile(r'@(\w+)\[|\[\[')
 SECRET = re.compile(r'(?i)\b(?:secret|gm-only|gm-notes|hidden)\b')
 GLOSSARY = re.compile(r'@Localize\[PF2E\.NPC\.Abilities\.Glossary\.(\w+)\]')
 
@@ -131,8 +131,18 @@ def remember_item(targets, pack, doc):
                 targets[pack, key] = ''
 
 
-def enriched_text(match, targets):
-    kind, body, caption = match.groups()
+def enriched_text(kind, body, caption, targets):
+    if kind and ('visibility:' in body.lower() or
+                 kind == 'Check' and re.search(r'secret|hidden|private', body, re.I)):
+        return ''
+    if caption and re.search(r'[{}]|@\w+\s*\[|\[\[|\]\]|https?:|data:|javascript:|compendium\.', caption, re.I):
+        return ''
+    if not kind:
+        # Inline rolls can contribute a printed caption only. Never include
+        # the command, its arguments, or an unlabelled formula.
+        return plain_text(caption)
+    if ENRICHER.search(body):
+        return ''
     if kind == 'UUID':
         target = re.fullmatch(r'Compendium\.pf2e\.([\w-]+)\.Item\.(.{1,80})', body)
         if target:
@@ -165,9 +175,32 @@ def description(source, glossary, targets):
         return ''
     text = ''.join(parser.text)
     parts, start = [], 0
-    for match in ENRICHER.finditer(text):
-        parts.extend((plain_text(text[start:match.start()]), enriched_text(match, targets)))
-        start = match.end()
+    # Mirror the live catalogue scanner. Brackets in damage components
+    # and inline rolls belong to the enclosing token, including its label.
+    while match := ENRICHER.search(text, start):
+        kind = match[1]
+        depth = 1 if kind else 2
+        end = match.end()
+        while depth and end < len(text):
+            if text[end] == '[':
+                depth += 1
+                if depth > 16:
+                    return ''
+            elif text[end] == ']':
+                depth -= 1
+            end += 1
+        if depth or (not kind and text[end-2] != ']'):
+            return ''
+        body = text[match.end():end-1]
+        caption = ''
+        if text.startswith('{', end):
+            close = text.find('}', end+1)
+            if close < 0:
+                return ''
+            caption = text[end+1:close]
+            end = close+1
+        parts.extend((plain_text(text[start:match.start()]), enriched_text(kind, body, caption, targets)))
+        start = end
     parts.append(plain_text(text[start:]))
     lines = (' '.join(line.split()) for line in ''.join(parts).splitlines())
     result = '\n'.join(line for line in lines if line)

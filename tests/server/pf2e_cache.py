@@ -219,7 +219,7 @@ class PackTests(unittest.TestCase):
                          '<p>secret</p><section>nested</section>secret tail</section>'
                          '<p data-visibility="gm">secret</p><span hidden>secret</span>'
                          '<script>secret()</script><style>secret</style>'
-                         '<p><a href="secret">Alarm</a> @Check[will|dc:21|options:secret].</p>'
+                         '<p><a href="secret">Alarm</a> @Check[will|dc:21].</p>'
                          '<p>@Damage[2d8[fire]] damage.</p>'))
         npc["items"].append(dict(type="action", name="Watch", system={
             "actionType": {"value": "passive"},
@@ -230,6 +230,21 @@ class PackTests(unittest.TestCase):
         self.assertEqual(row["draft"]["passives"][0]["description"], "Watch for danger.")
         npc["system"]["details"].update(publicNotes="", blurb="Watchman")
         self.assertEqual(cache["project"](npc)["draft"]["description"], "Watchman")
+
+    def test_nested_damage_and_roll_labels_never_include_commands(self):
+        text = ("<p>Resist [[/r 1d20+21 #Resist]]{+21} and gain @Damage[8[healing]]{8 HP}.</p>"
+                "<p>Then [[/gmr 1d4 #duration]]{1d4 rounds}. [[/r 1d6[fire]]] @Macro[unused]</p>"
+                "<p>A[[/r 1d6[fire]]]{B}@Damage[2[ice]]{C}D</p>")
+        self.assertEqual(cache["description"](text, {}, {}), "Resist +21 and gain 8 HP.\nThen 1d4 rounds.\nABCD")
+        for hidden in ("@Check[will|dc:21|options:secret]", "@Check[will|dc:18|visibility:gm]{hidden}",
+                       "@Damage[8[healing]|visibility:gm]{hidden}", "[[/r 1d4]]{@UUID[Item.private]}",
+                       "[[/r 1d4]]{[[/r 3d6]]}", "@Damage[([[/r 1d4]])]"):
+            with self.subTest(hidden=hidden):
+                self.assertEqual(cache["description"]("Text " + hidden, {}, {}), "Text")
+        for invalid in ("[[/r 1d6]", "[[/r 1d6]broken]", "@Damage[8[healing]", "[[/r 1d6]]{open",
+                        "@Damage[" + "[" * 16 + "x" + "]" * 17):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(cache["description"]("Before " + invalid, {}, {}), "")
 
     def test_item_refs_use_actual_pack_types_and_discard_ids_and_raw_enrichers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -259,7 +274,7 @@ class PackTests(unittest.TestCase):
             doc = next(r["draft"] for r in result["entries"] if r["kind"] == "monster")
             self.assertTrue(doc["description"].startswith(
                 "See [[Misty Light|Spell]]. Cast [[Misty Light|Spell]]. Local item."))
-            for unsafe in ("A123456789abcdef", "Compendium", "@", "[[/", "{{", "secret"):
+            for unsafe in ("A123456789abcdef", "Compendium", "@", "[[/", "/r 1d6", "{{", "secret"):
                 self.assertNotIn(unsafe, json.dumps(result))
 
     def test_text_budget_preserves_mechanics_and_truncates_only_at_whole_links(self):

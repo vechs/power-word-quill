@@ -262,6 +262,7 @@ impl App {
                 if result["draft"]["name"] != t["title"] || result["draft"]["kind"] != t["kind"] {
                     return false;
                 }
+                t["public_descriptions"] = json!(data["public_descriptions"] == true);
                 t["draft"] = result["draft"].clone();
                 t["omitted"] = result["omitted"].clone();
                 self.template_action(&format!("a:wizard-template:{index}"));

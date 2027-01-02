@@ -34,13 +34,14 @@ fn origin(t: &Value, draft: &Value) -> Value {
         value["publication"] = json!(book);
     }
     let max = 30_000_usize.saturating_sub(draft.to_string().len() + value.to_string().len() + 32);
+    let limit = (max / 67).min(256);
     let mut hashes = Vec::new();
     for (group, part) in std::iter::once(("monster", draft)).chain(
         ["actions", "passives", "items", "effects"]
             .into_iter()
             .flat_map(|group| arr(draft, group).iter().map(move |part| (group, part))),
     ) {
-        if hashes.len() >= (max / 67).min(256) {
+        if hashes.len() >= limit {
             break;
         }
         let name = if group == "monster" {
@@ -54,8 +55,26 @@ fn origin(t: &Value, draft: &Value) -> Value {
             hashes.push(digest_hex(&key));
         }
     }
+    // A passive may consist solely of a native link without a printable
+    // label. Only mark blanks on an explicitly opted-in live pack read.
+    // Keep this lower priority than the digests of visible descriptions.
+    if shared_descriptions(t) {
+        for part in arr(draft, "passives") {
+            if hashes.len() >= limit {
+                break;
+            }
+            if part["description"] == "" {
+                let key = json!(["passives", s(part, "name").trim(), ""]).to_string();
+                hashes.push(digest_hex(&key));
+            }
+        }
+    }
     value["text"] = json!(hashes);
     value
+}
+
+fn shared_descriptions(template: &Value) -> bool {
+    template["handle"].is_u64() && template["public_descriptions"] == true
 }
 
 // Some legacy indexes and incomplete source entries have no action text.
@@ -278,6 +297,16 @@ impl App {
             if !omitted.is_empty() {
                 picker.push(caption("strong", "Missing or partial mechanics"));
                 picker.push(text("p", omitted.join(" · ")));
+            }
+            if shared_descriptions(t)
+                && arr(draft, "passives").iter().enumerate().any(|(i, part)| {
+                    part["description"] == "" && !w.pack.excluded.contains(&("passives", i))
+                })
+            {
+                picker.push(caption(
+                    "small",
+                    "Some passives have no visible text. Check their original descriptions in Foundry before approving export.",
+                ));
             }
             let missing = blank_actions(draft)
                 .filter(|i| !w.pack.excluded.contains(&("actions", *i)))

@@ -1484,6 +1484,41 @@ fn live_catalogue_reads_only_selected_mechanics_and_keeps_campaign_boundary() {
     assert!(!last(&a)["body"].to_string().contains("lease"));
 }
 #[test]
+fn only_an_opted_in_live_read_records_original_blank_passives() {
+    for shared in [Value::Null, json!(false), json!(true)] {
+        let mut app = catalogue_app();
+        app.accounts.wizard.data["wizard_template_origin"] = json!(true);
+        app.accounts_action("a:wizard-templates", "");
+        app.accounts_action("a:wizard-find", "");
+        let row =
+            json!({"title":"Guard","publication":"Book","kind":"monster","version":3,"handle":0});
+        live_result(&mut app, json!({"templates":[row],"page":0}));
+        app.accounts_action("a:wizard-template:0", "");
+        let npc = json!({"name":"Guard","type":"npc","level":3,"hp":48,"ac":19,"speed":25,
+        "fortitude":10,"reflex":8,"will":7,"perception":9,"items":[
+            {"name":"Ward","type":"action","action":"passive","description":""},
+            {"name":"Grip","type":"action","action":"passive","description":"Tight."}
+        ]});
+        live_result(&mut app, json!({"source":npc,"public_descriptions":shared}));
+        assert_eq!(
+            format!("{:?}", app.wizard_workspace()).contains("passives have no visible text"),
+            shared == true
+        );
+        app.accounts_action("a:wizard-use-template", "");
+        live_result(&mut app, json!({"current":true}));
+        let draft = app.wizard_draft().expect("passives are optional text");
+        let origin = &draft["template_origin"];
+        let hashes = arr(origin, "text");
+        assert_eq!(hashes.len(), if shared == true { 2 } else { 1 });
+        assert_eq!(hashes[0], digest_hex(r#"["passives","Grip","Tight."]"#));
+        if shared == true {
+            assert_eq!(hashes[1], digest_hex(r#"["passives","Ward",""]"#));
+        }
+        assert!(!draft.to_string().contains("public_descriptions"));
+    }
+}
+
+#[test]
 fn revoked_catalogue_never_falls_through_to_operator_search() {
     let mut a = catalogue_app();
     a.accounts_action("a:wizard-templates", "");
