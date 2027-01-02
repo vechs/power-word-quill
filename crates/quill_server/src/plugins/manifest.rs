@@ -127,7 +127,7 @@ fn unique<'a>(it: impl Iterator<Item = &'a str>) -> bool {
 }
 impl Page {
     fn valid(&self, billing: bool) -> bool {
-        matches!(self.location.as_str(), "account" | "campaign")
+        matches!(self.location.as_str(), "account" | "workspace" | "campaign")
             && slug(&self.id)
             && label(&self.title, 64)
             && schema::icon(&self.icon)
@@ -451,6 +451,13 @@ mod tests {
             assert!(!valid(page.clone(), true));
         }
         page["location"] = json!("campaign");
+        assert!(valid(page.clone(), false));
+        page["location"] = json!("workspace");
+        assert!(!valid(page.clone(), false));
+        page["sections"] = json!([
+            {"component":"summary-card","source":"workspace.overview"},
+            {"component":"usage-meter","source":"workspace.campaigns","format":"count"}
+        ]);
         assert!(valid(page.clone(), false));
         page["sections"] = json!([{"component":"action","action":"billing.manage"}]);
         assert!(!valid(page.clone(), true));

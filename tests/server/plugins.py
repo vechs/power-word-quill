@@ -84,6 +84,14 @@ provides: [transform]
         - {component: usage-meter, source: campaign.sessions, format: count}
         - {component: action, action: campaign.sessions}
         - {component: action, action: campaign.notebook}
+    - id: workspace
+      title: Workspace library
+      location: workspace
+      icon: spark
+      component: dashboard
+      sections:
+        - {component: summary-card, source: workspace.overview}
+        - {component: usage-meter, source: workspace.campaigns, format: count}
 """)
     receiver = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
     threading.Thread(target=receiver.serve_forever, daemon=True).start()
@@ -130,6 +138,9 @@ installed:
             dashboard = data["plugins"][0]["pages"][1]
             assert dashboard["location"] == "campaign" and len(dashboard["sections"]) == 4
             assert "values" not in dashboard and not data["capabilities"]["billing"]
+            workspace = data["plugins"][0]["pages"][2]
+            assert workspace["location"] == "workspace" and len(workspace["sections"]) == 2
+            assert "values" not in workspace
             settings = dict(version="1.0.0", revision=0, values=dict(summary=True,frequency="Weekly",signature="demo"))
             path = "/plugins/reading/pages/digest"
             api(a, "/plugins/reading/pages/campaign", token, settings, status=400)

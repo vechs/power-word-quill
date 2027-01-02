@@ -44,6 +44,10 @@ pub enum Binding {
     Manage,
     /// Navigate to the comparison table locally.
     Compare,
+    /// Currently selected workspace.
+    WorkspaceOverview,
+    /// Number of accessible campaigns in the current workspace.
+    WorkspaceCampaigns,
     /// Currently selected campaign.
     CampaignOverview,
     /// Number of accessible sessions.
@@ -93,6 +97,10 @@ pub fn binding(s: &Section) -> Option<Binding> {
             ("comparison-table", Some("catalogue.plans"), None, None) => Binding::Offers,
             ("action", None, None, Some("billing.manage")) => Binding::Manage,
             ("action", None, None, Some("billing.compare")) => Binding::Compare,
+            ("summary-card", Some("workspace.overview"), None, None) => Binding::WorkspaceOverview,
+            ("usage-meter", Some("workspace.campaigns"), Some("count"), None) => {
+                Binding::WorkspaceCampaigns
+            }
             ("summary-card", Some("campaign.overview"), None, None) => Binding::CampaignOverview,
             ("usage-meter", Some("campaign.sessions"), Some("count"), None) => {
                 Binding::SessionCount
@@ -116,6 +124,7 @@ pub fn dashboard(location: &str, billing: bool, sections: &[Section]) -> bool {
             return false;
         };
         let allowed = match kind {
+            Binding::WorkspaceOverview | Binding::WorkspaceCampaigns => location == "workspace",
             Binding::CampaignOverview
             | Binding::SessionCount
             | Binding::Sessions
